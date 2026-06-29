@@ -24,10 +24,10 @@ function ChannelStrip({ deckIndex }: { deckIndex: number }): React.JSX.Element {
     <div className={`chan chan-${accent}`}>
       <div className="chan-body">
         <div className="chan-knobs">
-          <Knob group={g} ckey={DeckKeys.pregain} label="GAIN" min={0} max={4} center={1} hint="Gain / trim" />
-          <Knob group={g} ckey={DeckKeys.eqHigh} label="HI" min={0} max={4} center={1} hint="High EQ (treble)" />
-          <Knob group={g} ckey={DeckKeys.eqMid} label="MID" min={0} max={4} center={1} hint="Mid EQ" />
-          <Knob group={g} ckey={DeckKeys.eqLow} label="LOW" min={0} max={4} center={1} hint="Low EQ (bass)" />
+          <Knob group={g} ckey={DeckKeys.pregain} label="GAIN" min={0} max={4} center={1} size={34} hint="Gain / trim" />
+          <Knob group={g} ckey={DeckKeys.eqHigh} label="HI" min={0} max={4} center={1} size={34} hint="High EQ (treble)" />
+          <Knob group={g} ckey={DeckKeys.eqMid} label="MID" min={0} max={4} center={1} size={34} hint="Mid EQ" />
+          <Knob group={g} ckey={DeckKeys.eqLow} label="LOW" min={0} max={4} center={1} size={34} hint="Low EQ (bass)" />
           <QuickEffect deckIndex={deckIndex} />
         </div>
         <div className="chan-fadercol">

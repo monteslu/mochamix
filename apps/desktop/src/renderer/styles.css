@@ -82,7 +82,7 @@
   --density: 1;
 
   /* derived control dimensions (use these, not raw px) */
-  --knob-sm: calc(22px * var(--u) * var(--density));
+  --knob-sm: calc(19px * var(--u) * var(--density));
   --knob-lg: calc(38px * var(--u) * var(--density));
   --fader-h: clamp(96px, 18vh, 210px);
   --fader-w: calc(22px * var(--u));
@@ -1189,10 +1189,6 @@ body,
 .chan .knob {
   flex: 0 0 auto;
   gap: 0;
-}
-.chan .knob svg {
-  width: var(--knob-sm);
-  height: var(--knob-sm);
 }
 .chan .knob-label {
   font-size: 8px;

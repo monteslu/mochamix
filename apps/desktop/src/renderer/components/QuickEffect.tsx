@@ -31,6 +31,7 @@ export function QuickEffect({ deckIndex }: { deckIndex: number }): React.JSX.Ele
       min={0}
       max={1}
       center={0.5}
+      size={34}
       hint="Filter: left = low-pass, right = high-pass, center = off"
     />
   );

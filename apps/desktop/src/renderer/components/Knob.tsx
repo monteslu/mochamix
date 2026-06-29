@@ -17,6 +17,8 @@ interface Props {
   /** Value the knob resets to on double-click. */
   center: number;
   big?: boolean;
+  /** Explicit SVG pixel size (overrides big/default). */
+  size?: number;
   /** Tooltip describing what the knob does (shown with the live value). */
   hint?: string;
 }
@@ -30,7 +32,7 @@ function polar(cx: number, cy: number, r: number, deg: number): [number, number]
   return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
 }
 
-export function Knob({ group, ckey, label, min, max, center, big, hint }: Props): React.JSX.Element {
+export function Knob({ group, ckey, label, min, max, center, big, size: sizeProp, hint }: Props): React.JSX.Element {
   const [value, setValue] = useControl(group, ckey);
   const dragState = useRef<{ y: number; v: number } | null>(null);
 
@@ -50,7 +52,7 @@ export function Knob({ group, ckey, label, min, max, center, big, hint }: Props)
   }
   norm = Math.max(0, Math.min(1, norm));
   const angle = START + norm * SWEEP;
-  const size = big ? 60 : 44;
+  const size = sizeProp ?? (big ? 60 : 44);
   const C = 24;
   const R = 18;
 
