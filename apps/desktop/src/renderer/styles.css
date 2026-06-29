@@ -1218,10 +1218,17 @@ body,
 }
 /* fader matches the knob-column height (align-items: stretch on .chan-body), so
    it's always exactly as tall as its container — never off-screen. */
-.chan-fader {
+/* GAIN knob stacked above the volume fader in its own column */
+.chan-fadercol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
   flex: 0 0 auto;
-  height: auto;
-  align-self: stretch;
+}
+.chan-fader {
+  flex: 1 1 auto; /* fill the column height below the GAIN knob */
+  min-height: 60px;
   width: var(--fader-w);
 }
 

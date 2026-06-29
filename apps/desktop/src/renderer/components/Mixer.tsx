@@ -25,22 +25,25 @@ function ChannelStrip({ deckIndex }: { deckIndex: number }): React.JSX.Element {
           it in both was a duplicate of the same control. EQ knobs + channel fader: */}
       <div className="chan-body">
         <div className="chan-knobs">
-          <Knob group={g} ckey={DeckKeys.pregain} label="GAIN" min={0} max={4} center={1} hint="Gain / trim" />
           <Knob group={g} ckey={DeckKeys.eqHigh} label="HI" min={0} max={4} center={1} hint="High EQ (treble)" />
           <Knob group={g} ckey={DeckKeys.eqMid} label="MID" min={0} max={4} center={1} hint="Mid EQ" />
           <Knob group={g} ckey={DeckKeys.eqLow} label="LOW" min={0} max={4} center={1} hint="Low EQ (bass)" />
           <QuickEffect deckIndex={deckIndex} />
         </div>
-        <input
-          type="range"
-          className="vfader chan-fader"
-          min={0}
-          max={1}
-          step={0.005}
-          value={vol}
-          onChange={(e) => setVol(Number(e.target.value))}
-          title={`Channel ${deckIndex + 1} volume fader`}
-        />
+        {/* GAIN knob sits directly ABOVE the volume fader (its own column). */}
+        <div className="chan-fadercol">
+          <Knob group={g} ckey={DeckKeys.pregain} label="GAIN" min={0} max={4} center={1} hint="Gain / trim" />
+          <input
+            type="range"
+            className="vfader chan-fader"
+            min={0}
+            max={1}
+            step={0.005}
+            value={vol}
+            onChange={(e) => setVol(Number(e.target.value))}
+            title={`Channel ${deckIndex + 1} volume fader`}
+          />
+        </div>
       </div>
     </div>
   );
