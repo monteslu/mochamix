@@ -1083,7 +1083,8 @@ body,
   background: linear-gradient(180deg, var(--panel-2), var(--bg-2));
   border: 1px solid var(--edge);
   border-radius: var(--radius);
-  padding: calc(8px * var(--u)) calc(8px * var(--u)) calc(10px * var(--u));
+  /* top / sides / bottom — a bit more breathing room at the top of the mixer */
+  padding: calc(14px * var(--u)) calc(8px * var(--u)) calc(10px * var(--u));
   container-type: inline-size;
   container-name: mixer;
   display: flex;
