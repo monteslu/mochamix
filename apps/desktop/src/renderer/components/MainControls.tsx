@@ -25,7 +25,7 @@ export function MainControls(): React.JSX.Element {
         🧠
       </button>
       <span className="main-label">MAIN</span>
-      <Knob group={MASTER} ckey={MasterKeys.gain} label="" min={0} max={5} center={1} hint="Master output level" />
+      <Knob group={MASTER} ckey={MasterKeys.gain} label="" min={0} max={5} center={1} size={30} hint="Master output level" />
     </div>
   );
 }

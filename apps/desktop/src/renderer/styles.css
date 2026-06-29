@@ -1106,9 +1106,6 @@ body,
   align-items: center;
   gap: 6px;
 }
-.main-controls .knob {
-  transform: scale(0.8);
-}
 /* "MAIN" inline to the LEFT of the knob (not below it) — saves titlebar height */
 .main-label {
   font-size: 10px;
