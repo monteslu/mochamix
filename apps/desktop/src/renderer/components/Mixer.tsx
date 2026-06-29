@@ -13,7 +13,7 @@ import { Knob } from './Knob.js';
 import { VuMeterBar } from './VuMeterBar.js';
 import { QuickEffect } from './QuickEffect.js';
 
-/** One channel strip: EQ + filter cluster, then GAIN above the fader, headphone below. */
+/** One channel strip: GAIN + EQ + filter cluster, then the volume fader, headphone below. */
 function ChannelStrip({ deckIndex }: { deckIndex: number }): React.JSX.Element {
   const g = deckGroup(deckIndex + 1);
   const [vol, setVol] = useControl(g, DeckKeys.volume);
@@ -24,14 +24,13 @@ function ChannelStrip({ deckIndex }: { deckIndex: number }): React.JSX.Element {
     <div className={`chan chan-${accent}`}>
       <div className="chan-body">
         <div className="chan-knobs">
+          <Knob group={g} ckey={DeckKeys.pregain} label="GAIN" min={0} max={4} center={1} hint="Gain / trim" />
           <Knob group={g} ckey={DeckKeys.eqHigh} label="HI" min={0} max={4} center={1} hint="High EQ (treble)" />
           <Knob group={g} ckey={DeckKeys.eqMid} label="MID" min={0} max={4} center={1} hint="Mid EQ" />
           <Knob group={g} ckey={DeckKeys.eqLow} label="LOW" min={0} max={4} center={1} hint="Low EQ (bass)" />
           <QuickEffect deckIndex={deckIndex} />
         </div>
-        {/* GAIN above the fader, headphone (PFL) below it (its own column). */}
         <div className="chan-fadercol">
-          <Knob group={g} ckey={DeckKeys.pregain} label="GAIN" min={0} max={4} center={1} hint="Gain / trim" />
           <input
             type="range"
             className="vfader chan-fader"
