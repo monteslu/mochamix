@@ -13,16 +13,16 @@ import { Knob } from './Knob.js';
 import { VuMeterBar } from './VuMeterBar.js';
 import { QuickEffect } from './QuickEffect.js';
 
-/** One channel strip (VirtualDJ-style, top to bottom): GAIN, EQ, FILTER, volume fader,
- * headphone/cue. Compact and conventional. */
+/** One channel strip: trim, EQ, filter, volume fader, PFL. */
 function ChannelStrip({ deckIndex }: { deckIndex: number }): React.JSX.Element {
   const g = deckGroup(deckIndex + 1);
   const [vol, setVol] = useControl(g, DeckKeys.volume);
-  const [pfl, setPfl] = useControl(g, DeckKeys.pfl);
   const accent = deckIndex === 0 ? 'a' : 'b';
 
   return (
     <div className={`chan chan-${accent}`}>
+      {/* PFL (headphone cue) lives on each DECK's transport row, not here — having
+          it in both was a duplicate of the same control. EQ knobs + channel fader: */}
       <div className="chan-body">
         <div className="chan-knobs">
           <Knob group={g} ckey={DeckKeys.pregain} label="GAIN" min={0} max={4} center={1} hint="Gain / trim" />
@@ -41,14 +41,6 @@ function ChannelStrip({ deckIndex }: { deckIndex: number }): React.JSX.Element {
           onChange={(e) => setVol(Number(e.target.value))}
           title={`Channel ${deckIndex + 1} volume fader`}
         />
-        {/* Headphone cue (PFL) below the fader, VirtualDJ-style. */}
-        <button
-          className={`pfl-btn chan-pfl ${pfl > 0.5 ? 'active' : ''}`}
-          onClick={() => setPfl(pfl > 0.5 ? 0 : 1)}
-          title="Headphone cue (PFL)"
-        >
-          🎧
-        </button>
       </div>
     </div>
   );
