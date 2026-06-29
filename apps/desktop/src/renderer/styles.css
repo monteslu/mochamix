@@ -1030,15 +1030,13 @@ body,
   align-items: center;
   gap: 3px;
 }
-.fx-toggle {
-  padding: 1px 7px;
-  font-size: 9px;
-  color: var(--text-dim);
-}
-.fx-toggle.active {
-  background: var(--accent-2);
-  color: var(--on-accent);
-  border-color: var(--accent);
+/* headphone cue (PFL) below the volume fader in each channel strip (VirtualDJ-style) */
+.chan-pfl {
+  margin-top: 6px;
+  align-self: center;
+  padding: 2px 8px;
+  font-size: 13px;
+  line-height: 1;
 }
 
 /* ── tempo ────────────────────────────────────────────────── */
@@ -1188,8 +1186,9 @@ body,
 }
 .chan-body {
   display: flex;
+  flex-direction: column; /* VirtualDJ strip: knobs on top, fader, then headphone below */
+  align-items: center;
   gap: 6px;
-  align-items: stretch;
   min-height: 0;
 }
 .chan-knobs {
@@ -1219,9 +1218,9 @@ body,
 /* fader matches the knob-column height (align-items: stretch on .chan-body), so
    it's always exactly as tall as its container — never off-screen. */
 .chan-fader {
-  flex: 0 0 auto;
-  height: auto;
-  align-self: stretch;
+  flex: 1 1 auto; /* take the remaining column height between knobs and the PFL button */
+  min-height: 80px;
+  align-self: center;
   width: var(--fader-w);
 }
 
