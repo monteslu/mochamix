@@ -73,10 +73,13 @@
   /* Fluid UI scale. `--u` is a multiplier (≈0.85 on a small laptop → ≈1.15 on a
      big display) derived from the viewport, clamped to a sane band so nothing
      ever gets absurdly tiny or huge. Control sizes are expressed in terms of it,
-     so the whole console scales together instead of clipping. Beyond Mixxx's
-     fixed skins: one fluid system, no per-size skin files.
-     0.6px per vmin, floored/ceiled via clamp. */
-  --u: clamp(0.82, 0.5px + 0.42vmin, 1.18);
+     so the whole console scales together instead of clipping.
+     NOTE: --u is a UNITLESS scale factor (it's used as `calc(Npx * var(--u))`). It must NOT
+     mix units inside clamp() — `clamp(0.82, 0.5px + 0.42vmin, 1.18)` was INVALID (a length
+     compared against unitless bounds), so the whole declaration was dropped and every
+     `calc(... * var(--u))` silently resolved to garbage (paddings/sizes were wrong). Use a
+     plain unitless value; for fluid scaling derive it from a unitless source, never a length. */
+  --u: 1;
 
   /* density multiplier (toggled: compact vs comfortable). 1 = comfortable. */
   --density: 1;
