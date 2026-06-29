@@ -13,16 +13,15 @@ import { Knob } from './Knob.js';
 import { VuMeterBar } from './VuMeterBar.js';
 import { QuickEffect } from './QuickEffect.js';
 
-/** One channel strip: trim, EQ, filter, volume fader, PFL. */
+/** One channel strip: EQ + filter cluster, then GAIN above the fader, headphone below. */
 function ChannelStrip({ deckIndex }: { deckIndex: number }): React.JSX.Element {
   const g = deckGroup(deckIndex + 1);
   const [vol, setVol] = useControl(g, DeckKeys.volume);
+  const [pfl, setPfl] = useControl(g, DeckKeys.pfl);
   const accent = deckIndex === 0 ? 'a' : 'b';
 
   return (
     <div className={`chan chan-${accent}`}>
-      {/* PFL (headphone cue) lives on each DECK's transport row, not here — having
-          it in both was a duplicate of the same control. EQ knobs + channel fader: */}
       <div className="chan-body">
         <div className="chan-knobs">
           <Knob group={g} ckey={DeckKeys.eqHigh} label="HI" min={0} max={4} center={1} hint="High EQ (treble)" />
@@ -30,7 +29,7 @@ function ChannelStrip({ deckIndex }: { deckIndex: number }): React.JSX.Element {
           <Knob group={g} ckey={DeckKeys.eqLow} label="LOW" min={0} max={4} center={1} hint="Low EQ (bass)" />
           <QuickEffect deckIndex={deckIndex} />
         </div>
-        {/* GAIN knob sits directly ABOVE the volume fader (its own column). */}
+        {/* GAIN above the fader, headphone (PFL) below it (its own column). */}
         <div className="chan-fadercol">
           <Knob group={g} ckey={DeckKeys.pregain} label="GAIN" min={0} max={4} center={1} hint="Gain / trim" />
           <input
@@ -43,6 +42,13 @@ function ChannelStrip({ deckIndex }: { deckIndex: number }): React.JSX.Element {
             onChange={(e) => setVol(Number(e.target.value))}
             title={`Channel ${deckIndex + 1} volume fader`}
           />
+          <button
+            className={`pfl-btn chan-pfl ${pfl > 0.5 ? 'active' : ''}`}
+            onClick={() => setPfl(pfl > 0.5 ? 0 : 1)}
+            title="Headphone cue (PFL)"
+          >
+            🎧
+          </button>
         </div>
       </div>
     </div>

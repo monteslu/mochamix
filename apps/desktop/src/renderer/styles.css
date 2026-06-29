@@ -1231,6 +1231,14 @@ body,
   min-height: 60px;
   width: var(--fader-w);
 }
+/* headphone cue (PFL) below the volume fader */
+.chan-pfl {
+  flex: 0 0 auto;
+  margin-top: 4px;
+  padding: 2px 8px;
+  font-size: 13px;
+  line-height: 1;
+}
 
 /* mixer reflow: when the center column is tight, drop only the center VU meters (cosmetic)
    and let the volume faders get narrower — NEVER hide the volume sliders, volume is a

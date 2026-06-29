@@ -26,7 +26,6 @@ export function Deck({ deckIndex, side = 'left' }: Props): React.JSX.Element {
   const [play, setPlay] = useControl(grp, DeckKeys.play);
   const [keylock, setKeylock] = useControl(grp, DeckKeys.keylock);
   const [bpmLock, setBpmLock] = useControl(grp, DeckKeys.bpmLock);
-  const [pfl, setPfl] = useControl(grp, DeckKeys.pfl);
   const [sync, setSync] = useControl(grp, DeckKeys.syncEnabled);
   const [quantize, setQuantize] = useControl(grp, DeckKeys.quantize);
   const trackLoaded = useControlValue(grp, DeckKeys.trackLoaded);
@@ -252,13 +251,7 @@ export function Deck({ deckIndex, side = 'left' }: Props): React.JSX.Element {
         <button className="tiny bend" onPointerDown={() => startBend(1)} title="pitch bend up">
           ›
         </button>
-        <button
-          className={`pfl-btn ${pfl > 0.5 ? 'active' : ''}`}
-          onClick={() => setPfl(pfl > 0.5 ? 0 : 1)}
-          title="Headphone cue (PFL)"
-        >
-          🎧
-        </button>
+        {/* Headphone cue (PFL) lives in the mixer channel strip now (below the fader). */}
       </div>
 
       <PadGrid deckIndex={deckIndex} />
