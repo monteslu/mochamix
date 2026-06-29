@@ -194,10 +194,12 @@ body,
   overflow: hidden;
 }
 
-/* Reasonable floor: at/above ~1080×640 the console fits without overflow; below
-   that the app scrolls rather than crushing controls into unusable slivers. */
+/* Reasonable floor: at/above ~980×640 the console fits without overflow; below that
+   the app scrolls rather than crushing controls into unusable slivers. (Lowered from 1080
+   now that the deck transport row compresses harder at narrow deck widths, so the decks
+   can collapse a bit smaller before this floor kicks in.) */
 #root {
-  min-width: 1080px;
+  min-width: 980px;
   min-height: 640px;
   overflow: auto;
 }
@@ -485,6 +487,22 @@ body,
   }
   .hotcue-row {
     grid-template-columns: repeat(4, 1fr);
+  }
+}
+/* Let a narrow deck div compress its transport row harder (tighter gap + smaller fixed
+   buttons) so the deck can shrink to a smaller minimum width before anything clips. */
+@container deck (max-width: 400px) {
+  .deck-transport {
+    gap: 4px;
+  }
+  .play-btn,
+  .cue-btn {
+    width: clamp(40px, 11cqw, 56px);
+    font-size: 16px;
+  }
+  .deck-transport > button {
+    padding-left: 5px;
+    padding-right: 5px;
   }
 }
 /* when a deck is generously wide, the hotcues can go 8-across in one row */
