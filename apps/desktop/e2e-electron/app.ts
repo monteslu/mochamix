@@ -13,8 +13,6 @@ import { fileURLToPath } from 'node:url';
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ELECTRON = resolve(APP_DIR, '../../node_modules/electron/dist/electron');
 export const DEMO_SONGS = join(APP_DIR, 'src/renderer/public/demo-songs');
-const MCP_PORT = 47899;
-const CDP_PORT = 9339;
 
 /** Write a short 44.1k stereo 16-bit click track (kick-like blips on every beat). */
 export function writeClickWav(path: string, seconds: number, bpm: number): void {
@@ -79,6 +77,9 @@ export async function launchApp(profile?: string): Promise<Launched> {
   const base = join(APP_DIR, 'test-results');
   mkdirSync(base, { recursive: true });
   const dir = profile ?? mkdtempSync(join(base, 'profile-'));
+  // Fresh ports per launch, so a still-exiting previous instance can never collide.
+  const CDP_PORT = 41000 + Math.floor(Math.random() * 4000);
+  const MCP_PORT = CDP_PORT + 5000;
   const proc: ChildProcess = spawn(
     ELECTRON,
     [
@@ -101,12 +102,12 @@ export async function launchApp(profile?: string): Promise<Launched> {
 
   let browser: Browser;
   try {
-    browser = await waitFor(() => chromium.connectOverCDP(`http://127.0.0.1:${CDP_PORT}`), 20_000);
+    browser = await waitFor(() => chromium.connectOverCDP(`http://127.0.0.1:${CDP_PORT}`), 60_000);
   } catch (e) {
     proc.kill();
     throw new Error(`app did not start: ${String(e)}\n${log.join('').slice(-2000)}`);
   }
-  const page = await waitFor(async () => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().startsWith('app:')), 20_000);
+  const page = await waitFor(async () => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().startsWith('app:')), 60_000);
   await page.setViewportSize({ width: 1600, height: 1000 }).catch(() => {});
   await page.waitForSelector('.library', { timeout: 30_000 });
 
@@ -123,8 +124,13 @@ export async function launchApp(profile?: string): Promise<Launched> {
   };
   const close = async () => {
     await browser.close().catch(() => {});
-    proc.kill();
-    await new Promise((r) => setTimeout(r, 300));
+    // Wait for the app to really exit (it holds the CDP + MCP ports) before the next
+    // launch; escalate to SIGKILL if it lingers.
+    const exited = new Promise<void>((r) => (proc.exitCode !== null ? r() : proc.once('exit', () => r())));
+    proc.kill('SIGTERM');
+    const t = setTimeout(() => proc.kill('SIGKILL'), 5000);
+    await exited;
+    clearTimeout(t);
   };
   return { page, profile: dir, mcp, close };
 }

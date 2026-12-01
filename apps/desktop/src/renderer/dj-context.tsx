@@ -7,7 +7,7 @@
  * useControl (the analog of a Mixxx skin <Connection> / QmlControlProxy).
  */
 
-import { initCuePersistence } from './cue-persistence.js';
+import { initCuePersistence, cuePersistence } from './cue-persistence.js';
 import {
   createContext,
   useContext,
@@ -163,8 +163,13 @@ function buildRuntime(): {
   // tests exercise exactly what the UI does.
   (globalThis as Record<string, unknown>).__dj = {
     ...runtime,
-    loadToDeck: (deckIndex: number, file: { name: string; data: ArrayBuffer }) =>
-      loadTrackToDeck({ engine, bus, analysis }, deckIndex, { file }),
+    // libraryId (optional) ties the load to a library row: cues restore + persist, play
+    // count + history are logged, exactly like a load from the library table.
+    loadToDeck: (deckIndex: number, file: { name: string; data: ArrayBuffer; path?: string; isStem?: boolean }, libraryId?: number) =>
+      loadTrackToDeck({ engine, bus, analysis }, deckIndex, { file, libraryId, coverPath: file.path }),
+    /** Name a hotcue (labels live off the bus) and persist it. */
+    setCueLabel: (deckIndex: number, hotcueIndex: number, label: string | null) =>
+      cuePersistence()?.setLabel(deckIndex, hotcueIndex, label),
   };
   return runtime;
 }

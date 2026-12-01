@@ -57,7 +57,7 @@ const HELPERS = `
       await dj.engine.start();
       const f = trackId != null ? await window.dj.readTrackById(trackId) : await window.dj.readTrack(path);
       if (!f) throw new Error('track not found');
-      await dj.loadToDeck(n - 1, f);
+      await dj.loadToDeck(n - 1, f, trackId ?? undefined);
       return this.deckState(n);
     },
     set(n, k, v) { set(n === 0 ? '[Master]' : g(n), k, v); return v; },
@@ -73,6 +73,7 @@ const HELPERS = `
         await new Promise((r) => setTimeout(r, 40));
         set(g(n), 'hotcue_' + c.n + '_clear', 1); set(g(n), 'hotcue_' + c.n + '_clear', 0);
         set(g(n), 'hotcue_' + c.n + '_set', 1); set(g(n), 'hotcue_' + c.n + '_set', 0);
+        if (c.label) dj.setCueLabel(n - 1, c.n - 1, c.label);
         done.push({ n: c.n, seconds: c.seconds, label: c.label ?? null, set: get(g(n), 'hotcue_' + c.n + '_enabled') > 0.5 });
       }
       set(g(n), 'playposition', was);

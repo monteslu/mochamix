@@ -41,3 +41,43 @@ test('library: crates, ratings, comments, history and tag edits persist', async 
     await close();
   }
 });
+
+test('cues: hotcues + labels set on a library track survive an app restart', async () => {
+  const first = await launchApp();
+  const { profile } = first;
+  let trackId = 0;
+  try {
+    await first.mcp('library', { op: 'addFolder', path: makeMusicFolder(profile) });
+    await expect.poll(() => first.page.evaluate(() => window.dj.libraryCount()), { timeout: 30_000 }).toBe(3);
+    trackId = await first.page.evaluate(async () => (await window.dj.libraryQuery({ sortColumn: 'title' }))[0]!.id);
+    const r = await first.mcp('deck', { deck: 1, op: 'load', trackId });
+    expect(r.error).toBeUndefined();
+    const set = await first.mcp('deck', { deck: 1, op: 'cues', cues: [{ n: 1, seconds: 2, label: 'Drop' }, { n: 3, seconds: 8 }] });
+    expect(JSON.stringify(set)).toContain('"set\\": true');
+    await first.page.waitForTimeout(800); // debounce → DB
+  } finally {
+    await first.close();
+  }
+
+  const second = await launchApp(profile);
+  try {
+    await second.mcp('deck', { deck: 1, op: 'load', trackId });
+    const state = await second.page.evaluate(() => {
+      const dj = (window as unknown as { __dj: { bus: { get: (g: string, k: string) => number } } }).__dj;
+      return {
+        h1: dj.bus.get('[Channel1]', 'hotcue_1_enabled'),
+        h3: dj.bus.get('[Channel1]', 'hotcue_3_enabled'),
+        h2: dj.bus.get('[Channel1]', 'hotcue_2_enabled'),
+        pos1: dj.bus.get('[Channel1]', 'hotcue_1_position'),
+      };
+    });
+    expect(state.h1).toBe(1);
+    expect(state.h3).toBe(1);
+    expect(state.h2).toBe(0);
+    expect(state.pos1).toBeGreaterThan(0);
+    await expect(second.page.locator('.pad', { hasText: 'Drop' }).first()).toBeVisible();
+    await second.page.screenshot({ path: 'test-results/cues-restored.png' });
+  } finally {
+    await second.close();
+  }
+});
