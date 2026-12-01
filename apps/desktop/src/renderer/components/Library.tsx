@@ -18,6 +18,7 @@ import { RowWaveform } from './RowWaveform.js';
 import { ContextMenu, type ContextMenuState, type MenuItem } from './ContextMenu.js';
 import { usePrompt } from './PromptModal.js';
 import { TrackInfoModal } from './TrackInfoModal.js';
+import { displayKey, useKeyNotation } from '../key-notation.js';
 
 /** Track color palette (Mixxx/rekordbox-style row colors), 0xRRGGBB. */
 const TRACK_COLORS: Array<{ name: string; rgb: number }> = [
@@ -133,6 +134,7 @@ export function Library(): React.JSX.Element {
   };
 
   const [tracks, setTracks] = useState<LibTrack[]>([]);
+  const keyNotation = useKeyNotation();
   const [search, setSearch] = useState('');
   const [sortCol, setSortCol] = useState<SortCol>('artist');
   const [sortDesc, setSortDesc] = useState(false);
@@ -927,7 +929,7 @@ export function Library(): React.JSX.Element {
                 {visible.bpm && <BpmCell bpm={t.bpm} onSet={(v) => void updateRowBpm(t.id, v)} />}
                 {visible.key && (
                   <td className={`lib-key${keyCompatible(t.key) ? ' key-compatible' : ''}`}>
-                    {t.key ?? ''}
+                    {displayKey(t.key, keyNotation)}
                   </td>
                 )}
                 {visible.time && <td className="num">{fmtDur(t.duration)}</td>}

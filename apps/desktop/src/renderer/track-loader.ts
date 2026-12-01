@@ -17,7 +17,7 @@ import type { Engine } from '@dj/audio-engine';
 import { extractAllTracks } from '@dj/stem-mp4';
 import type { AnalysisService } from './analysis-service.js';
 import { setDeckTrack } from './deck-state.js';
-import { cuePersistence } from './cue-persistence.js';
+import { cuePersistence, soundBounds } from './cue-persistence.js';
 
 // Load-time waveform peaks run IN THE ANALYSIS WORKER (off the main thread). The band-
 // split filtering (Bessel-4 low/mid/high) is heavy — a stem song needs it 6× (mixdown +
@@ -171,7 +171,7 @@ export async function loadTrackToDeck(
 
   cuePersistence()?.beginLoad(deckIndex);
   engine.loadTrack(deckIndex, decoded);
-  void cuePersistence()?.restore(deckIndex, src.libraryId ?? null);
+  void cuePersistence()?.restore(deckIndex, src.libraryId ?? null, soundBounds(channels, decoded.frames));
   const tEngineDone = performance.now();
   const g = deckGroup(deckIndex + 1);
   // The audible track is ready — clear the spinner + log where the load time went.
@@ -346,7 +346,7 @@ async function loadStemFile(
 
     cuePersistence()?.beginLoad(deckIndex);
     engine.loadStems(deckIndex, stems, { bpm: m.bpm });
-    void cuePersistence()?.restore(deckIndex, src.libraryId ?? null);
+    void cuePersistence()?.restore(deckIndex, src.libraryId ?? null, soundBounds(ch, frames));
     const g = deckGroup(deckIndex + 1);
     // Stem track is ready — clear the spinner + log where the load went. We decode only
     // the 4 stems (NOT the mixdown — we play + sum the stems), and peak the 4 stems + the

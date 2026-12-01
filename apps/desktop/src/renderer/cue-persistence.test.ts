@@ -15,7 +15,7 @@ import {
 } from '@dj/control-bus';
 import { CueControl } from '@dj/audio-engine';
 import type { StoredCue } from '../shared/ipc.js';
-import { cuesFromBus, applyCuesToBus, CuePersistence, CUE_TYPE } from './cue-persistence.js';
+import { cuesFromBus, applyCuesToBus, CuePersistence, CUE_TYPE, soundBounds } from './cue-persistence.js';
 import { getDeckTrack } from './deck-state.js';
 
 function freshBus() {
@@ -150,5 +150,35 @@ describe('CuePersistence', () => {
     setHotcue(bus, 1, 10, 0xff);
     vi.advanceTimersByTime(1000);
     expect(writes).toEqual([]);
+  });
+});
+
+describe('auto intro/outro from silence', () => {
+  it('soundBounds finds the first/last frame above -60 dBFS', () => {
+    const a = new Float32Array(100);
+    a[10] = 0.0005; // below threshold
+    a[12] = -0.01;
+    a[90] = 0.5;
+    expect(soundBounds([a], 100)).toEqual({ first: 12, last: 90 });
+    expect(soundBounds([new Float32Array(10)], 10)).toEqual({ first: -1, last: -1 });
+  });
+
+  it('restore places intro start / outro end only when not stored', async () => {
+    vi.useFakeTimers();
+    const bus = freshBus();
+    const p = new CuePersistence(bus, 2, {
+      get: async (id) =>
+        id === 2 ? [{ type: CUE_TYPE.intro, position: 500, length: 0, hotcue: -1, label: null, color: null }] : [],
+      set: async () => {},
+    });
+    CueControl.resetForLoad(bus, g);
+    await p.restore(0, 1, { first: 100, last: 9000 });
+    expect(bus.get(g, MarkerKeys.introStartPosition)).toBe(100);
+    expect(bus.get(g, MarkerKeys.outroEndPosition)).toBe(9000);
+    p.beginLoad(0);
+    CueControl.resetForLoad(bus, g);
+    await p.restore(0, 2, { first: 100, last: 9000 });
+    expect(bus.get(g, MarkerKeys.introStartPosition)).toBe(500); // stored wins
+    vi.useRealTimers();
   });
 });

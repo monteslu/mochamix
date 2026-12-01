@@ -318,6 +318,14 @@ export const DeckKeys = {
   // beats_adjust_*: nudge the track's stored BPM (beatgrid tempo) up/down.
   beatsAdjustFaster: 'beats_adjust_faster',
   beatsAdjustSlower: 'beats_adjust_slower',
+  // tap tempo + beatgrid translate (Mixxx BpmControl): pulses.
+  bpmTap: 'bpm_tap',
+  beatsTranslateEarlier: 'beats_translate_earlier',
+  beatsTranslateLater: 'beats_translate_later',
+  beatsTranslateCurpos: 'beats_translate_curpos',
+  beatsTranslateHalf: 'beats_translate_half',
+  beatsTranslateMatchAlignment: 'beats_translate_match_alignment',
+  beatsUndoAdjustment: 'beats_undo_adjustment',
 } as const;
 
 export type DeckKey = (typeof DeckKeys)[keyof typeof DeckKeys];

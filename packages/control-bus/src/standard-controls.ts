@@ -194,6 +194,13 @@ function deckControls(g: string): ControlDef[] {
     { group: g, key: DeckKeys.ratePermUpSmall, default: 0 },
     { group: g, key: DeckKeys.ratePermDownSmall, default: 0 },
     { group: g, key: DeckKeys.beatsAdjustFaster, default: 0 },
+    { group: g, key: DeckKeys.bpmTap, default: 0 },
+    { group: g, key: DeckKeys.beatsTranslateEarlier, default: 0 },
+    { group: g, key: DeckKeys.beatsTranslateLater, default: 0 },
+    { group: g, key: DeckKeys.beatsTranslateCurpos, default: 0 },
+    { group: g, key: DeckKeys.beatsTranslateHalf, default: 0 },
+    { group: g, key: DeckKeys.beatsTranslateMatchAlignment, default: 0 },
+    { group: g, key: DeckKeys.beatsUndoAdjustment, default: 0 },
     { group: g, key: DeckKeys.beatsAdjustSlower, default: 0 },
 
     ...hotcueControls(g),

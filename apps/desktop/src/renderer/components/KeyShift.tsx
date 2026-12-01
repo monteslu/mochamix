@@ -10,7 +10,8 @@
  */
 
 import { deck as deckGroup, DeckKeys } from '@dj/control-bus';
-import { keyToCamelot, transposeKey, shortestStepsToCompatibleKey, areKeysCompatible } from '@dj/analysis';
+import { formatKey, transposeKey, shortestStepsToCompatibleKey, areKeysCompatible } from '@dj/analysis';
+import { useKeyNotation } from '../key-notation.js';
 import { useControl, useControlValue } from '../dj-context.js';
 
 export function KeyShift({ deckIndex }: { deckIndex: number }): React.JSX.Element | null {
@@ -22,13 +23,14 @@ export function KeyShift({ deckIndex }: { deckIndex: number }): React.JSX.Elemen
   const otherIndex = deckIndex === 0 ? 1 : 0;
   const otherKeyNum = useControlValue(deckGroup(otherIndex + 1), DeckKeys.fileKeyNum);
 
+  const notation = useKeyNotation();
   if (!fileKeyNum) return null; // no detected key → nothing to shift meaningfully
 
   const semis = Math.round(pitch);
   // Current sounding key = detected key transposed by the active shift.
   const shiftedKey = transposeKey(fileKeyNum, semis);
-  const shiftedCamelot = keyToCamelot(shiftedKey);
-  const origCamelot = keyToCamelot(fileKeyNum);
+  const shiftedCamelot = formatKey(shiftedKey, notation);
+  const origCamelot = formatKey(fileKeyNum, notation);
 
   const nudge = (delta: number) => setPitch(Math.max(-12, Math.min(12, semis + delta)));
   const reset = () => setPitch(0);

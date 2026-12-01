@@ -136,3 +136,43 @@ export function areKeysCompatible(a: KeyNum, b: KeyNum): boolean {
   if (sameMode) return ringDist <= 1; // same or adjacent number, same mode
   return ringDist <= 1; // cross-mode: same number (relative) or ±1 diagonal
 }
+
+/** Key display notations (Mixxx: Lancelot = Camelot, OpenKey, Traditional). */
+export type KeyNotation = 'camelot' | 'openkey' | 'musical';
+
+const TONIC_NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+
+/** Format a key index in a notation: 8A / 1m / Am. '' for unknown. */
+export function formatKey(k: KeyNum, notation: KeyNotation): string {
+  if (!isValidKey(k)) return '';
+  if (notation === 'camelot') return keyToCamelot(k);
+  if (notation === 'openkey') {
+    // Open Key: C major = 1d, A minor = 1m (Camelot 8 → 1).
+    const ok = ((keyToOpenKeyNumber(k) - 8 + 12) % 12) + 1;
+    return `${ok}${keyIsMajor(k) ? 'd' : 'm'}`;
+  }
+  return `${TONIC_NAMES[keyToTonic(k)]}${keyIsMajor(k) ? '' : 'm'}`;
+}
+
+/** Parse a key written in ANY notation (8A, 1m, Am, C#m, Dbm, "A minor") → index or 0. */
+export function parseAnyKey(s: string): KeyNum {
+  const t = s.trim();
+  if (!t) return 0;
+  const cam = camelotToKey(t);
+  if (cam) return cam;
+  const ok = /^(\d{1,2})\s*([dmDM])$/.exec(t);
+  if (ok) {
+    const n = parseInt(ok[1]!, 10);
+    if (n < 1 || n > 12) return 0;
+    const camNum = ((n - 1 + 7) % 12) + 1;
+    return openKeyNumberToKey(camNum, ok[2]!.toLowerCase() === 'd');
+  }
+  const mus = /^([A-Ga-g])\s*([#♯b♭]?)\s*(m|min|minor|maj|major|M)?$/.exec(t.replace(/\s+/g, ' '));
+  if (mus) {
+    const base = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }[mus[1]!.toLowerCase() as 'c']!;
+    const acc = mus[2] === '#' || mus[2] === '♯' ? 1 : mus[2] === 'b' || mus[2] === '♭' ? -1 : 0;
+    const minor = mus[3] === 'm' || mus[3] === 'min' || mus[3] === 'minor';
+    return fromTonic(base + acc, !minor);
+  }
+  return 0;
+}

@@ -16,4 +16,7 @@ export {
   shortestStepsToCompatibleKey,
   transposeKey,
   areKeysCompatible,
+  formatKey,
+  parseAnyKey,
+  type KeyNotation,
 } from './camelot.js';

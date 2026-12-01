@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useDj } from '../dj-context.js';
+import { setKeyNotation, useKeyNotation } from '../key-notation.js';
 
 const RESCAN_KEY = 'rescanOnStartup';
 
@@ -113,6 +114,25 @@ export function LibrarySettings(): React.JSX.Element {
           <small>Sync the library automatically each time the app launches (like Mixxx).</small>
         </span>
       </label>
+
+      <KeyNotationRow />
     </div>
+  );
+}
+
+function KeyNotationRow(): React.JSX.Element {
+  const notation = useKeyNotation();
+  return (
+    <label className="prefs-row slider-row" style={{ marginTop: 12 }}>
+      <span>
+        Key notation
+        <small>How musical keys are shown in the library and on the decks.</small>
+      </span>
+      <select value={notation} onChange={(e) => setKeyNotation(e.target.value as 'camelot' | 'openkey' | 'musical')}>
+        <option value="camelot">Camelot (8A)</option>
+        <option value="openkey">Open Key (1m)</option>
+        <option value="musical">Musical (Am)</option>
+      </select>
+    </label>
   );
 }

@@ -594,6 +594,11 @@ export class Engine {
   private resetTrackCues(d: number): void {
     const g = deckGroup(d + 1);
     CueControl.resetForLoad(this.bus, g);
+    // The previous track's tempo/grid must not linger on a track with no stored BPM
+    // (a grid edit would otherwise be saved against the old values). The loader sets
+    // the new track's stored/analyzed values right after.
+    this.bus.set(g, DeckKeys.fileBpm, 0);
+    this.bus.set(g, DeckKeys.firstBeatFrame, -1);
     this.loopControls[d]?.setRegion(-1, -1, false);
   }
 

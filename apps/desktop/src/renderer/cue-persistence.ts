@@ -151,8 +151,9 @@ export class CuePersistence {
     if (s) s.libraryId = null;
   }
 
-  /** Call AFTER the engine load: apply the track's stored cues, then watch it. */
-  async restore(deckIndex: number, libraryId: number | null): Promise<void> {
+  /** Call AFTER the engine load: apply the track's stored cues, then watch it. `sound`
+   *  (first/last audible frame) auto-places intro start / outro end when not stored. */
+  async restore(deckIndex: number, libraryId: number | null, sound?: { first: number; last: number }): Promise<void> {
     const s = this.slots[deckIndex];
     if (!s) return;
     const labels: Array<string | null> = new Array(MAX_HOTCUES).fill(null);
@@ -166,6 +167,18 @@ export class CuePersistence {
       s.applying = true;
       try {
         labels.splice(0, labels.length, ...applyCuesToBus(this.bus, deckGroup(deckIndex + 1), cues));
+      } finally {
+        s.applying = false;
+      }
+    }
+    if (sound) {
+      const g = deckGroup(deckIndex + 1);
+      s.applying = true;
+      try {
+        if (this.bus.get(g, MarkerKeys.introStartPosition) < 0 && sound.first >= 0)
+          this.bus.set(g, MarkerKeys.introStartPosition, sound.first);
+        if (this.bus.get(g, MarkerKeys.outroEndPosition) < 0 && sound.last > sound.first)
+          this.bus.set(g, MarkerKeys.outroEndPosition, sound.last);
       } finally {
         s.applying = false;
       }
@@ -223,4 +236,33 @@ export function initCuePersistence(bus: ControlBus, numDecks: number, storage: C
 }
 export function cuePersistence(): CuePersistence | null {
   return instance;
+}
+
+/** -60 dBFS: Mixxx's silence threshold for auto intro start / outro end. */
+const SILENCE = 0.001;
+
+/** First and last frame whose level exceeds -60 dBFS on any channel (-1 if silent). */
+export function soundBounds(channels: readonly Float32Array[], frames: number): { first: number; last: number } {
+  let first = -1;
+  let last = -1;
+  outer: for (let i = 0; i < frames; i++) {
+    for (const c of channels) {
+      const v = c[i]!;
+      if (v > SILENCE || v < -SILENCE) {
+        first = i;
+        break outer;
+      }
+    }
+  }
+  if (first < 0) return { first: -1, last: -1 };
+  outer2: for (let i = frames - 1; i >= first; i--) {
+    for (const c of channels) {
+      const v = c[i]!;
+      if (v > SILENCE || v < -SILENCE) {
+        last = i;
+        break outer2;
+      }
+    }
+  }
+  return { first, last };
 }

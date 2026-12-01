@@ -136,8 +136,12 @@ function buildRuntime(): {
   const bpmControl = new BpmControl({
     bus,
     numDecks: NUM_DECKS,
-    persist: (libraryId, bpm, locked) => {
-      void window.dj?.librarySetAnalysis?.(libraryId, { bpm, bpmLocked: locked ? 1 : 0 });
+    persist: (libraryId, bpm, locked, firstBeatFrame) => {
+      void window.dj?.librarySetAnalysis?.(libraryId, {
+        bpm,
+        bpmLocked: locked ? 1 : 0,
+        ...(firstBeatFrame !== undefined ? { firstBeatFrame } : {}),
+      });
     },
   });
   // [Recording] bus controls → RecordingService (controller REC button + UI share state).

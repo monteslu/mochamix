@@ -11,6 +11,7 @@ import { PadGrid } from './PadGrid.js';
 import { Platter } from './Platter.js';
 import { OverviewStrip } from './OverviewStrip.js';
 import { KeyShift } from './KeyShift.js';
+import { ContextMenu, type ContextMenuState } from './ContextMenu.js';
 import { useDeckTrack } from '../deck-state.js';
 import { loadTrackToDeck } from '../track-loader.js';
 
@@ -33,6 +34,7 @@ export function Deck({ deckIndex, side = 'left' }: Props): React.JSX.Element {
   const rateRatio = useControlValue(grp, DeckKeys.rateRatio);
 
   const [dragOver, setDragOver] = useState(false);
+  const [gridMenu, setGridMenu] = useState<ContextMenuState | null>(null);
   const deckTrack = useDeckTrack(deckIndex);
   const trackName = deckTrack.artist
     ? `${deckTrack.artist} - ${deckTrack.title ?? ''}`
@@ -199,7 +201,40 @@ export function Deck({ deckIndex, side = 'left' }: Props): React.JSX.Element {
               >
                 {bpmLock > 0.5 ? '🔒' : '🔓'}
               </button>
+              <button
+                className="tiny"
+                title="Tap tempo: tap along with the beat (4+ taps)"
+                onMouseDown={() => bus.set(grp, DeckKeys.bpmTap, 1)}
+              >
+                TAP
+              </button>
+              <button
+                className="tiny"
+                title="Beatgrid: nudge, snap to the playhead, align to the other deck, undo"
+                onClick={(e) => {
+                  const pulse = (k: string) => () => bus.set(grp, k, 1);
+                  setGridMenu({
+                    x: e.clientX,
+                    y: e.clientY,
+                    items: [
+                      { label: 'Grid earlier (10 ms)', icon: '◂', onClick: pulse(DeckKeys.beatsTranslateEarlier) },
+                      { label: 'Grid later (10 ms)', icon: '▸', onClick: pulse(DeckKeys.beatsTranslateLater) },
+                      { label: 'Shift by half a beat', icon: '½', onClick: pulse(DeckKeys.beatsTranslateHalf) },
+                      { label: 'Beat on the playhead', icon: '⌖', onClick: pulse(DeckKeys.beatsTranslateCurpos) },
+                      { label: 'Align to the other deck', icon: '⇄', onClick: pulse(DeckKeys.beatsTranslateMatchAlignment) },
+                      { separator: true },
+                      { label: 'BPM +0.01', onClick: () => bpmControl.setBpm(deckIndex, bus.get(grp, DeckKeys.fileBpm) + 0.01) },
+                      { label: 'BPM -0.01', onClick: () => bpmControl.setBpm(deckIndex, bus.get(grp, DeckKeys.fileBpm) - 0.01) },
+                      { separator: true },
+                      { label: 'Undo grid change', icon: '↶', onClick: pulse(DeckKeys.beatsUndoAdjustment) },
+                    ],
+                  });
+                }}
+              >
+                GRID
+              </button>
             </span>
+            <ContextMenu state={gridMenu} onClose={() => setGridMenu(null)} />
           </div>
         </div>
       </div>

@@ -7,6 +7,7 @@
 
 import { useEffect, useState } from 'react';
 import type { LibTrack, TrackMetadataPatch } from '../../shared/ipc.js';
+import { parseAnyKey, keyToCamelot } from '@dj/analysis';
 
 function fmtDuration(s: number | null): string {
   if (!s || s <= 0) return '-';
@@ -53,7 +54,14 @@ export function TrackInfoModal({
     const patch: TrackMetadataPatch = {};
     for (const [k] of EDITABLE) {
       const v = vals[k].trim();
-      if (v !== initial(k).trim()) patch[k] = v || null;
+      if (v === initial(k).trim()) continue;
+      if (k === 'key' && v) {
+        // Accept any notation (Am, 1m, 8A, C#m); the library stores Camelot.
+        const kn = parseAnyKey(v);
+        patch.key = kn ? keyToCamelot(kn) : v;
+      } else {
+        patch[k] = v || null;
+      }
     }
     if (Object.keys(patch).length) onSave?.(patch);
     onClose();
