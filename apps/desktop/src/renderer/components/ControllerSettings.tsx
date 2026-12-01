@@ -171,6 +171,7 @@ export function ControllerSettings({
 
         {showEditor && <MappingEditor />}
         <MidiClockRow />
+        <MidiOutRow setting="lightingOut" label="MIDI for light out" hint="Lighting cues on MIDI channel 16: note 36 every beat, 37 every bar, 38 every 8-bar phrase, CC 1 = master level. For lighting software and MIDI-to-DMX boxes." />
     </>
   );
 
@@ -210,6 +211,42 @@ function MidiClockRow(): React.JSX.Element {
           setSel(e.target.value);
           setMidiClockOutput(e.target.value);
           void window.dj.settingsSet('midiClockOut', e.target.value);
+        }}
+      >
+        <option value="">Off</option>
+        {outs.map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function MidiOutRow({ setting, label, hint }: { setting: 'lightingOut'; label: string; hint: string }): React.JSX.Element {
+  const { controllers, setLightingOutput } = useDj();
+  const [outs, setOuts] = useState<string[]>([]);
+  const [sel, setSel] = useState('');
+  useEffect(() => {
+    void controllers
+      .init()
+      .then((r) => setOuts(r.outputs))
+      .catch(() => setOuts([]));
+    void window.dj.settingsGet(setting).then((v) => setSel(v ?? ''));
+  }, [controllers, setting]);
+  return (
+    <label className="prefs-row slider-row">
+      <span>
+        {label}
+        <small>{hint}</small>
+      </span>
+      <select
+        value={sel}
+        onChange={(e) => {
+          setSel(e.target.value);
+          setLightingOutput(e.target.value);
+          void window.dj.settingsSet(setting, e.target.value);
         }}
       >
         <option value="">Off</option>

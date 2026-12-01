@@ -12,6 +12,7 @@ import { KeyboardService } from './keyboard-service.js';
 import { AutoDj } from './autodj.js';
 import { BroadcastService } from './broadcast-service.js';
 import { MidiClock } from './midi-clock.js';
+import { LightingMidi } from './lighting-midi.js';
 import { applyAutoCues } from './auto-cues.js';
 import { applyLatencyPreference, restoreRouting, restoreInputs } from './audio-routing.js';
 import {
@@ -60,6 +61,7 @@ export interface DjRuntime {
   autodj: AutoDj;
   broadcast: BroadcastService;
   setMidiClockOutput: (name: string) => void;
+  setLightingOutput: (name: string) => void;
   /** True once the AudioContext has been started (needs a user gesture). */
   started: boolean;
   start: () => Promise<void>;
@@ -83,6 +85,7 @@ function buildRuntime(): {
   autodj: AutoDj;
   broadcast: BroadcastService;
   setMidiClockOutput: (name: string) => void;
+  setLightingOutput: (name: string) => void;
 } {
   // Persist `persist:true` controls (keylock, smart fader, crossfader curve, etc.)
   // to localStorage so they survive restarts.
@@ -209,9 +212,19 @@ function buildRuntime(): {
     else midiClock.enable(false);
   };
   void window.dj?.settingsGet?.('midiClockOut').then((v) => v && setMidiClockOutput(v));
+  // MIDI for light (Preferences > Controllers): beat / bar / phrase notes + level CC.
+  let lightOut = '';
+  const lighting = new LightingMidi(bus, NUM_DECKS, () => controllers.outputNamed(lightOut));
+  const setLightingOutput = (name: string) => {
+    lightOut = name;
+    if (name) void controllers.init().then(() => lighting.enable(true)).catch(() => {});
+    else lighting.enable(false);
+  };
+  void window.dj?.settingsGet?.('lightingOut').then((v) => v && setLightingOutput(v));
   const runtime = {
     broadcast,
     setMidiClockOutput,
+    setLightingOutput,
     autodj,
     keyboard,
     bus,
@@ -342,6 +355,7 @@ export function DjProvider({ children }: { children: ReactNode }): React.JSX.Ele
         autodj: runtime.autodj,
         broadcast: runtime.broadcast,
         setMidiClockOutput: runtime.setMidiClockOutput,
+        setLightingOutput: runtime.setLightingOutput,
         started,
         start,
       }}
