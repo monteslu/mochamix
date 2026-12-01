@@ -35,8 +35,17 @@ export class EffectUnit {
   private readonly slots: Slot[] = [];
   private meta = 0;
   private mix = 0; // 0 = dry, 1 = wet
+  private tempo = 120;
 
-  constructor(private readonly ctx: BaseAudioContext) {
+  /**
+   * `sendReturn`: the unit outputs ONLY its wet signal (the rack's post-fader send), and
+   * the deck's own direct path carries the dry part (scaled by dryLevel()). Without it the
+   * unit is an insert that outputs dry + wet (the QuickEffect).
+   */
+  constructor(
+    private readonly ctx: BaseAudioContext,
+    private readonly opts: { sendReturn?: boolean } = {},
+  ) {
     this.input = new GainNode(ctx, { gain: 1 });
     this.output = new GainNode(ctx, { gain: 1 });
     this.dryGain = new GainNode(ctx, { gain: 1 });
@@ -44,9 +53,9 @@ export class EffectUnit {
     this.chainIn = new GainNode(ctx, { gain: 1 });
     this.chainOut = new GainNode(ctx, { gain: 1 });
 
-    // dry path
+    // dry path (insert mode only; a send/return leaves the dry to the deck's own path)
     this.input.connect(this.dryGain);
-    this.dryGain.connect(this.output);
+    if (!opts.sendReturn) this.dryGain.connect(this.output);
     // wet path: input → chainIn → [effects] → chainOut → wetGain → output
     this.input.connect(this.chainIn);
     this.chainIn.connect(this.chainOut); // pass-through until effects loaded
@@ -72,6 +81,7 @@ export class EffectUnit {
       const reg = getEffect(effectId);
       if (reg) {
         s.instance = reg.create(this.ctx);
+        s.instance.setTempo?.(this.tempo);
         for (const p of reg.manifest.params) {
           s.links.set(p.key, p.default !== undefined ? p.defaultLink : 'none');
           s.manual.set(p.key, normalizedFromManifest(p.default, p.min, p.max));
@@ -109,6 +119,18 @@ export class EffectUnit {
     // equal-power crossfade dry↔wet
     this.dryGain.gain.setTargetAtTime(Math.cos((this.mix * Math.PI) / 2), t, 0.01);
     this.wetGain.gain.setTargetAtTime(Math.sin((this.mix * Math.PI) / 2), t, 0.01);
+  }
+
+  /** Dry level this unit leaves on a routed deck's direct path (equal-power). */
+  dryLevel(): number {
+    return Math.cos((this.mix * Math.PI) / 2);
+  }
+
+  /** Tempo of the routed music (BPM) for tempo-synced effects. */
+  setTempo(bpm: number): void {
+    if (!(bpm > 20 && bpm < 400) || Math.abs(bpm - this.tempo) < 0.01) return;
+    this.tempo = bpm;
+    for (const s of this.slots) s.instance?.setTempo?.(bpm);
   }
 
   /** Set the metaknob (0..1); fans out to linked params. */

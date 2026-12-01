@@ -27,6 +27,8 @@ export interface DeckGraphNodes {
   pflGate: GainNode;
   /** The node to connect the worklet output into. */
   input: AudioNode;
+  /** Dry level left on the direct path while the deck is sent to effect units. */
+  fxDry: GainNode;
   /** The node that feeds the master sum (post-crossfader). */
   output: AudioNode;
   /** The node that feeds the PFL/headphone bus (post-pflGate). */
@@ -57,6 +59,8 @@ export function createDeckGraph(ctx: BaseAudioContext): DeckGraphNodes {
   eqHigh.connect(quickFxIn);
   quickFxIn.connect(volume); // default: no effect (direct)
   volume.connect(crossfader);
+  const fxDry = new GainNode(ctx, { gain: 1 });
+  crossfader.connect(fxDry);
   volume.connect(pflGate); // parallel cue tap, independent of the crossfader
 
   return {
@@ -68,7 +72,8 @@ export function createDeckGraph(ctx: BaseAudioContext): DeckGraphNodes {
     quickFxIn,
     pflGate,
     input: eqLow,
-    output: crossfader,
+    fxDry,
+    output: fxDry,
     pflOutput: pflGate,
   };
 }

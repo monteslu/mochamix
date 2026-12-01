@@ -63,40 +63,291 @@ function createFilter(ctx: BaseAudioContext): EffectInstance {
   };
 }
 
-// --- Echo (feedback delay) --------------------------------------------------
+// --- Echo (tempo-synced feedback delay, Mixxx Echo) --------------------------
+
+/** Musical note values (in beats) a synced time knob snaps to. */
+export const BEAT_STEPS = [1 / 16, 1 / 8, 3 / 16, 1 / 4, 3 / 8, 1 / 2, 3 / 4, 1, 1.5, 2, 3, 4, 8];
+/** Snap a beat count to the nearest musical value (log distance). */
+export function snapBeats(beats: number): number {
+  let best = BEAT_STEPS[0]!;
+  for (const b of BEAT_STEPS) if (Math.abs(Math.log(b / beats)) < Math.abs(Math.log(best / beats))) best = b;
+  return best;
+}
+/** Seconds for `beats` at `bpm`. */
+export function beatsToSeconds(beats: number, bpm: number): number {
+  return (snapBeats(beats) * 60) / (bpm > 0 ? bpm : 120);
+}
 
 const ECHO_MANIFEST: EffectManifest = {
   id: 'echo',
   name: 'Echo',
   params: [
-    { key: 'time', label: 'Time', min: 0.01, max: 2, default: 0.3, defaultLink: 'linked' },
-    { key: 'feedback', label: 'Feedback', min: 0, max: 0.95, default: 0.5, defaultLink: 'none' },
+    { key: 'beats', label: 'Time (beats)', min: 1 / 16, max: 2, default: 0.5, defaultLink: 'none', scale: 'log' },
+    { key: 'feedback', label: 'Feedback', min: 0, max: 0.95, default: 0.5, defaultLink: 'linked' },
   ],
 };
 
 function createEcho(ctx: BaseAudioContext): EffectInstance {
   const input = new GainNode(ctx, { gain: 1 });
-  const delay = new DelayNode(ctx, { delayTime: 0.3, maxDelayTime: 2 });
+  const delay = new DelayNode(ctx, { delayTime: 0.25, maxDelayTime: 4 });
   const feedback = new GainNode(ctx, { gain: 0.5 });
   const output = new GainNode(ctx, { gain: 1 });
-  // input → delay → output; delay → feedback → delay (loop)
   input.connect(delay);
   delay.connect(output);
   delay.connect(feedback);
   feedback.connect(delay);
+  let beats = 0.5;
+  let bpm = 120;
+  const apply = () => delay.delayTime.setTargetAtTime(beatsToSeconds(beats, bpm), ctx.currentTime, 0.02);
   return {
     manifest: ECHO_MANIFEST,
     input,
     output,
     setParam(key, value) {
-      if (key === 'time') delay.delayTime.value = value;
-      else if (key === 'feedback') feedback.gain.value = value;
+      if (key === 'beats') {
+        beats = value;
+        apply();
+      } else if (key === 'feedback') feedback.gain.value = value;
+    },
+    setTempo(t) {
+      bpm = t;
+      apply();
     },
     dispose() {
       input.disconnect();
       delay.disconnect();
       feedback.disconnect();
       output.disconnect();
+    },
+  };
+}
+
+// --- LFO helper: a beat-synced oscillator driving an AudioParam ----------------
+
+function makeLfo(ctx: BaseAudioContext, type: OscillatorType = 'sine') {
+  const osc = new OscillatorNode(ctx, { type, frequency: 1 });
+  const depth = new GainNode(ctx, { gain: 0 });
+  osc.connect(depth);
+  osc.start();
+  let periodBeats = 1;
+  let bpm = 120;
+  const apply = () =>
+    osc.frequency.setTargetAtTime(bpm / 60 / snapBeats(periodBeats), ctx.currentTime, 0.05);
+  return {
+    out: depth,
+    setDepth: (v: number) => depth.gain.setTargetAtTime(v, ctx.currentTime, 0.02),
+    setPeriod: (beats: number) => {
+      periodBeats = beats;
+      apply();
+    },
+    setTempo: (t: number) => {
+      bpm = t;
+      apply();
+    },
+    dispose: () => {
+      osc.stop();
+      osc.disconnect();
+      depth.disconnect();
+    },
+  };
+}
+
+const periodParam = (def = 1) => ({ key: 'period', label: 'Period (beats)', min: 1 / 8, max: 8, default: def, defaultLink: 'none' as const, scale: 'log' as const });
+
+// --- Flanger ---------------------------------------------------------------------
+
+const FLANGER_MANIFEST: EffectManifest = {
+  id: 'flanger',
+  name: 'Flanger',
+  params: [
+    { key: 'depth', label: 'Depth', min: 0, max: 1, default: 0.6, defaultLink: 'linked' },
+    periodParam(4),
+    { key: 'feedback', label: 'Regen', min: 0, max: 0.9, default: 0.5, defaultLink: 'none' },
+  ],
+};
+
+function createFlanger(ctx: BaseAudioContext): EffectInstance {
+  const input = new GainNode(ctx, { gain: 1 });
+  const output = new GainNode(ctx, { gain: 0.7 });
+  const delay = new DelayNode(ctx, { delayTime: 0.004, maxDelayTime: 0.02 });
+  const fb = new GainNode(ctx, { gain: 0.5 });
+  const lfo = makeLfo(ctx);
+  input.connect(output); // the comb: direct + modulated delay
+  input.connect(delay).connect(output);
+  delay.connect(fb).connect(delay);
+  lfo.out.connect(delay.delayTime);
+  return {
+    manifest: FLANGER_MANIFEST,
+    input,
+    output,
+    setParam(key, v) {
+      if (key === 'depth') lfo.setDepth(0.0035 * v); // ±3.5 ms around 4 ms
+      else if (key === 'period') lfo.setPeriod(v);
+      else if (key === 'feedback') fb.gain.value = v;
+    },
+    setTempo: (t) => lfo.setTempo(t),
+    dispose() {
+      lfo.dispose();
+      for (const n of [input, output, delay, fb]) n.disconnect();
+    },
+  };
+}
+
+// --- Phaser (4 all-pass stages, swept) ------------------------------------------
+
+const PHASER_MANIFEST: EffectManifest = {
+  id: 'phaser',
+  name: 'Phaser',
+  params: [
+    { key: 'depth', label: 'Depth', min: 0, max: 1, default: 0.7, defaultLink: 'linked' },
+    periodParam(2),
+    { key: 'center', label: 'Center', min: 200, max: 4000, default: 900, defaultLink: 'none', scale: 'log' },
+  ],
+};
+
+function createPhaser(ctx: BaseAudioContext): EffectInstance {
+  const input = new GainNode(ctx, { gain: 1 });
+  const output = new GainNode(ctx, { gain: 0.7 });
+  const stages = Array.from({ length: 4 }, () => new BiquadFilterNode(ctx, { type: 'allpass', frequency: 900, Q: 0.7 }));
+  const lfo = makeLfo(ctx);
+  input.connect(output);
+  let node: AudioNode = input;
+  for (const st of stages) {
+    node.connect(st);
+    node = st;
+    lfo.out.connect(st.frequency);
+  }
+  node.connect(output);
+  let center = 900;
+  let depth = 0.7;
+  const apply = () => {
+    for (const st of stages) st.frequency.value = center;
+    lfo.setDepth(center * 0.8 * depth);
+  };
+  apply();
+  return {
+    manifest: PHASER_MANIFEST,
+    input,
+    output,
+    setParam(key, v) {
+      if (key === 'depth') depth = v;
+      else if (key === 'center') center = v;
+      else if (key === 'period') lfo.setPeriod(v);
+      apply();
+    },
+    setTempo: (t) => lfo.setTempo(t),
+    dispose() {
+      lfo.dispose();
+      for (const n of [input, output, ...stages]) n.disconnect();
+    },
+  };
+}
+
+// --- Tremolo / Gate (beat-synced amplitude) --------------------------------------
+
+function amplitudeEffect(id: string, name: string, shape: OscillatorType): { manifest: EffectManifest; create: (ctx: BaseAudioContext) => EffectInstance } {
+  const manifest: EffectManifest = {
+    id,
+    name,
+    params: [
+      { key: 'depth', label: 'Depth', min: 0, max: 1, default: 0.8, defaultLink: 'linked' },
+      periodParam(shape === 'square' ? 0.25 : 0.5),
+    ],
+  };
+  return {
+    manifest,
+    create(ctx) {
+      const input = new GainNode(ctx, { gain: 1 });
+      const vca = new GainNode(ctx, { gain: 0.6 });
+      const lfo = makeLfo(ctx, shape);
+      input.connect(vca);
+      lfo.out.connect(vca.gain);
+      return {
+        manifest,
+        input,
+        output: vca,
+        setParam(key, v) {
+          if (key === 'depth') {
+            // gain swings between 1-depth and 1
+            vca.gain.setTargetAtTime(1 - v / 2, ctx.currentTime, 0.02);
+            lfo.setDepth(v / 2);
+          } else if (key === 'period') lfo.setPeriod(v);
+        },
+        setTempo: (t) => lfo.setTempo(t),
+        dispose() {
+          lfo.dispose();
+          input.disconnect();
+          vca.disconnect();
+        },
+      };
+    },
+  };
+}
+const TREMOLO = amplitudeEffect('tremolo', 'Tremolo', 'sine');
+const GATE = amplitudeEffect('gate', 'Gate', 'square');
+
+// --- Autopan --------------------------------------------------------------------
+
+const AUTOPAN_MANIFEST: EffectManifest = {
+  id: 'autopan',
+  name: 'Autopan',
+  params: [
+    { key: 'width', label: 'Width', min: 0, max: 1, default: 0.8, defaultLink: 'linked' },
+    periodParam(2),
+  ],
+};
+
+function createAutopan(ctx: BaseAudioContext): EffectInstance {
+  const input = new GainNode(ctx, { gain: 1 });
+  const pan = new StereoPannerNode(ctx, { pan: 0 });
+  const lfo = makeLfo(ctx);
+  input.connect(pan);
+  lfo.out.connect(pan.pan);
+  return {
+    manifest: AUTOPAN_MANIFEST,
+    input,
+    output: pan,
+    setParam(key, v) {
+      if (key === 'width') lfo.setDepth(v);
+      else if (key === 'period') lfo.setPeriod(v);
+    },
+    setTempo: (t) => lfo.setTempo(t),
+    dispose() {
+      lfo.dispose();
+      input.disconnect();
+      pan.disconnect();
+    },
+  };
+}
+
+// --- Compressor -------------------------------------------------------------------
+
+const COMPRESSOR_MANIFEST: EffectManifest = {
+  id: 'compressor',
+  name: 'Compressor',
+  params: [
+    { key: 'threshold', label: 'Threshold', min: -60, max: 0, default: -18, defaultLink: 'linked' },
+    { key: 'ratio', label: 'Ratio', min: 1, max: 20, default: 4, defaultLink: 'none' },
+    { key: 'makeup', label: 'Makeup', min: 0, max: 4, default: 1.5, defaultLink: 'none' },
+  ],
+};
+
+function createCompressor(ctx: BaseAudioContext): EffectInstance {
+  const comp = new DynamicsCompressorNode(ctx, { threshold: -18, ratio: 4, knee: 6, attack: 0.005, release: 0.15 });
+  const makeup = new GainNode(ctx, { gain: 1.5 });
+  comp.connect(makeup);
+  return {
+    manifest: COMPRESSOR_MANIFEST,
+    input: comp,
+    output: makeup,
+    setParam(key, v) {
+      if (key === 'threshold') comp.threshold.value = v;
+      else if (key === 'ratio') comp.ratio.value = v;
+      else if (key === 'makeup') makeup.gain.value = v;
+    },
+    dispose() {
+      comp.disconnect();
+      makeup.disconnect();
     },
   };
 }
@@ -230,6 +481,12 @@ export const BUILTIN_EFFECTS: RegisteredEffect[] = [
   { manifest: REVERB_MANIFEST, create: createReverb },
   { manifest: DISTORTION_MANIFEST, create: createDistortion },
   { manifest: BITCRUSHER_MANIFEST, create: createBitcrusher },
+  { manifest: FLANGER_MANIFEST, create: createFlanger },
+  { manifest: PHASER_MANIFEST, create: createPhaser },
+  TREMOLO,
+  GATE,
+  { manifest: AUTOPAN_MANIFEST, create: createAutopan },
+  { manifest: COMPRESSOR_MANIFEST, create: createCompressor },
 ];
 
 export function getEffect(id: string): RegisteredEffect | undefined {

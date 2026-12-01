@@ -98,6 +98,7 @@ export const EffectKeys = {
   buttonParam3: 'button_parameter3',
   nextEffect: 'next_effect',
   effectSelector: 'effect_selector',
+  loadedEffect: 'loaded_effect', // index into the effect catalog (read + write)
 } as const;
 
 /** Per-deck QuickEffect group: `[QuickEffectRack1_[Channel1]]`. */

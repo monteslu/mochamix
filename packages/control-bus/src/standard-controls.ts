@@ -334,6 +334,7 @@ function effectRackControls(numDecks: number): ControlDef[] {
         { group: sg, key: EffectKeys.buttonParam3, default: 0 },
         { group: sg, key: EffectKeys.nextEffect, default: 0 },
         { group: sg, key: EffectKeys.effectSelector, default: 0 },
+        { group: sg, key: EffectKeys.loadedEffect, default: 0, min: 0, max: 64, persist: true },
       );
     }
   }

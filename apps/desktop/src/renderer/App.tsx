@@ -12,6 +12,7 @@ import { Mixer } from './components/Mixer.js';
 import { Library } from './components/Library.js';
 import { Preferences } from './components/Preferences.js';
 import { MainControls } from './components/MainControls.js';
+import { FxRack } from './components/FxRack.js';
 import { TempoFader } from './components/Faders.js';
 import { WaveformBand } from './components/WaveformBand.js';
 import { Tooltip } from './components/Tooltip.js';
@@ -83,6 +84,7 @@ function RecordButton(): React.JSX.Element {
 
 function Stage(): React.JSX.Element {
   const { started, bus } = useDj();
+  const [showFx, setShowFx] = useState(false);
   const [showPrefs, setShowPrefs] = useState(false);
   const [themeId] = useTheme();
 
@@ -108,6 +110,9 @@ function Stage(): React.JSX.Element {
           {typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : 'dev'}
         </span>
         <RecordButton />
+        <button className={`tiny ${showFx ? 'active' : ''}`} onClick={() => setShowFx((v) => !v)} title="Effects rack">
+          FX
+        </button>
         <button className="tiny" onClick={() => setShowPrefs(true)} title="Preferences">
           ⚙ preferences
         </button>
@@ -115,6 +120,7 @@ function Stage(): React.JSX.Element {
       </div>
       {showPrefs && <Preferences onClose={() => setShowPrefs(false)} />}
       <WaveformBand />
+      {showFx && <FxRack onClose={() => setShowFx(false)} />}
       <main className="console">
         <TempoFader deckIndex={0} side="left" />
         <Deck deckIndex={0} side="left" />

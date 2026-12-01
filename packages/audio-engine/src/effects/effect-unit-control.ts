@@ -21,7 +21,19 @@ import type { EffectUnit } from './effect-unit.js';
 
 /** Selectable effects per slot (effect_selector cycles these). Must be registered IDs
  * in builtin-effects. (`flanger` isn't built in yet → distortion stands in for now.) */
-const EFFECT_CATALOG = ['filter', 'echo', 'reverb', 'distortion', 'bitcrusher'];
+export const EFFECT_CATALOG = [
+  'filter',
+  'echo',
+  'reverb',
+  'flanger',
+  'phaser',
+  'tremolo',
+  'gate',
+  'autopan',
+  'distortion',
+  'bitcrusher',
+  'compressor',
+];
 
 export interface EffectUnitControlDeps {
   bus: ControlBus;
@@ -68,12 +80,22 @@ export class EffectUnitControl {
     for (let s = 1; s <= EFFECT_SLOTS_PER_UNIT; s++) {
       const sg = effectSlot(unit, s);
       const slotIdx = s - 1;
-      this.slotEffect[slotIdx] = 0;
+      const saved = Math.round(bus.get(sg, EffectKeys.loadedEffect));
+      this.slotEffect[slotIdx] = saved >= 0 && saved < EFFECT_CATALOG.length ? saved : 0;
 
       // Load the default effect for an enabled slot.
       if (bus.get(sg, EffectKeys.enabled) > 0.5) {
-        fx.loadEffect(slotIdx, EFFECT_CATALOG[0]!);
+        fx.loadEffect(slotIdx, EFFECT_CATALOG[this.slotEffect[slotIdx]!]!);
       }
+      // loaded_effect: pick an effect directly by catalog index (the FX rack's selector).
+      this.offs.push(
+        bus.connect(sg, EffectKeys.loadedEffect, (v) => {
+          const i = Math.round(v);
+          if (i === this.slotEffect[slotIdx] || i < 0 || i >= EFFECT_CATALOG.length) return;
+          this.slotEffect[slotIdx] = i;
+          if (bus.get(sg, EffectKeys.enabled) > 0.5) fx.loadEffect(slotIdx, EFFECT_CATALOG[i]!);
+        }),
+      );
       this.offs.push(
         bus.connect(sg, EffectKeys.enabled, (v) => {
           fx.loadEffect(slotIdx, v > 0.5 ? EFFECT_CATALOG[this.slotEffect[slotIdx]!]! : null);
@@ -107,6 +129,7 @@ export class EffectUnitControl {
     const n = EFFECT_CATALOG.length;
     this.slotEffect[slotIdx] = (this.slotEffect[slotIdx]! + dir + n) % n;
     const sg = effectSlot(this.deps.unit, slotIdx + 1);
+    this.deps.bus.set(sg, EffectKeys.loadedEffect, this.slotEffect[slotIdx]!);
     if (this.deps.bus.get(sg, EffectKeys.enabled) > 0.5) {
       this.deps.fx.loadEffect(slotIdx, EFFECT_CATALOG[this.slotEffect[slotIdx]!]!);
     }
@@ -118,6 +141,7 @@ export class EffectUnitControl {
     const n = EFFECT_CATALOG.length;
     this.slotEffect[0] = (this.slotEffect[0]! + dir + n) % n;
     const sg = effectSlot(this.deps.unit, 1);
+    this.deps.bus.set(sg, EffectKeys.loadedEffect, this.slotEffect[0]!);
     if (this.deps.bus.get(sg, EffectKeys.enabled) <= 0.5) {
       this.deps.bus.set(sg, EffectKeys.enabled, 1); // engaging the chain enables the slot
     }

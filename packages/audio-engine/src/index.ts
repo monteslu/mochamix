@@ -37,6 +37,7 @@ export {
 export { sliderFromRateRatio } from './rate.js';
 export { EffectUnit } from './effects/effect-unit.js';
 export { BUILTIN_EFFECTS, getEffect } from './effects/builtin-effects.js';
+export { EFFECT_CATALOG } from './effects/effect-unit-control.js';
 export { metaknobToParam } from './effects/metaknob.js';
 export {
   denormalize,

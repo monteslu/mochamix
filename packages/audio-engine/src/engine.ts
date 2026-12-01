@@ -21,6 +21,7 @@ import {
   MasterKeys,
   effectUnit,
   effectGroupEnableKey,
+  EffectUnitKeys,
   NUM_EFFECT_UNITS,
   type RegisteredControl,
 } from '@dj/control-bus';
@@ -65,6 +66,7 @@ export class Engine {
   private ctx: AudioContext | null = null;
   private node: AudioWorkletNode | null = null;
   private masterMeter: AudioWorkletNode | null = null;
+  private fxTempoTimer: ReturnType<typeof setInterval> | null = null;
   /** Mic / aux input channels (null until start()). */
   inputs: InputManager | null = null;
   private buses: BusNodes | null = null;
@@ -456,8 +458,21 @@ export class Engine {
    * This is what makes the FX section of real controller mappings do something.
    */
   private installEffectRack(ctx: AudioContext, masterIn: AudioNode): void {
+    // Send/return: a routed deck feeds the unit post-fader; the unit returns ONLY the wet
+    // signal and the deck's direct path keeps the dry part (product of each routed unit's
+    // dry level), so routing at mix 0 is transparent and mix 1 is fully wet.
+    const routed = (u: number, d: number) => this.bus.get(effectUnit(u), effectGroupEnableKey(deckGroup(d + 1))) > 0.5;
+    const updateDry = () => {
+      for (let d = 0; d < this.numDecks; d++) {
+        let dry = 1;
+        this.effectUnits.forEach((fx, i) => {
+          if (routed(i + 1, d)) dry *= fx.dryLevel();
+        });
+        this.deckGraphs[d]!.fxDry.gain.setTargetAtTime(dry, ctx.currentTime, 0.01);
+      }
+    };
     for (let u = 1; u <= NUM_EFFECT_UNITS; u++) {
-      const fx = new EffectUnit(ctx);
+      const fx = new EffectUnit(ctx, { sendReturn: true });
       fx.output.connect(masterIn); // wet return → master
       this.effectUnits.push(fx);
       // Bus-wire super1/mix/params/effect-selection.
@@ -477,9 +492,32 @@ export class Engine {
           if (on) tap.connect(fx.input);
         };
         route(this.bus.get(ug, key) > 0.5);
-        this.disconnects.push(this.bus.connect(ug, key, (v) => route(v > 0.5)));
+        this.disconnects.push(
+          this.bus.connect(ug, key, (v) => {
+            route(v > 0.5);
+            updateDry();
+          }),
+        );
       }
+      // after EffectUnitControl applied the mix
+      this.disconnects.push(this.bus.connect(ug, EffectUnitKeys.mix, () => updateDry()));
     }
+    updateDry();
+    // Tempo-synced effects follow the routed music: the first routed deck that is playing
+    // (else the first routed deck).
+    this.fxTempoTimer = setInterval(() => {
+      this.effectUnits.forEach((fx, i) => {
+        let bpm = 0;
+        for (let d = 0; d < this.numDecks && !bpm; d++) {
+          const g = deckGroup(d + 1);
+          if (routed(i + 1, d) && this.bus.get(g, DeckKeys.play) > 0.5) bpm = this.bus.get(g, DeckKeys.bpm);
+        }
+        for (let d = 0; d < this.numDecks && !bpm; d++) {
+          if (routed(i + 1, d)) bpm = this.bus.get(deckGroup(d + 1), DeckKeys.bpm) || this.bus.get(deckGroup(d + 1), DeckKeys.fileBpm);
+        }
+        if (bpm > 0) fx.setTempo(bpm);
+      });
+    }, 200);
   }
 
   /** Install the per-deck EngineControl stack (cue + loop). */
@@ -677,6 +715,8 @@ export class Engine {
     this.busesDispose?.();
     this.busesDispose = null;
     this.buses = null;
+    if (this.fxTempoTimer) clearInterval(this.fxTempoTimer);
+    this.fxTempoTimer = null;
     this.inputs?.dispose();
     this.inputs = null;
     this.masterMeter?.disconnect();

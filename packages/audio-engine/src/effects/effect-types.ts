@@ -46,6 +46,8 @@ export interface EffectInstance {
   readonly output: AudioNode;
   /** Set a parameter by key, value in the manifest's [min,max]. */
   setParam(key: string, value: number): void;
+  /** Tempo of the music feeding this effect (BPM); tempo-synced effects follow it. */
+  setTempo?(bpm: number): void;
   /** Release nodes. */
   dispose(): void;
 }
