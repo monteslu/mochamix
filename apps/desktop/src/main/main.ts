@@ -283,6 +283,13 @@ function createWindow(): BrowserWindow {
   // Our own local app content → grant the permissions it needs (notably midi/midiSysex).
   ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(true));
   ses.setPermissionCheckHandler(() => true);
+  // WebHID (HID controller mappings): Electron has no device chooser UI, so pick the
+  // device the mapping asked for (requestDevice filters) and allow HID access.
+  ses.on('select-hid-device', (event, details, callback) => {
+    event.preventDefault();
+    callback(details.deviceList[0]?.deviceId ?? '');
+  });
+  ses.setDevicePermissionHandler((details) => details.deviceType === 'hid');
 
   win.webContents.on('console-message', (_e, _level, message) => {
     console.log(`[renderer] ${message}`);

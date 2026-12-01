@@ -15,6 +15,7 @@ import {
   parseMidiMapping,
   runMappingScript,
   isLearnable,
+  HidController,
   type MidiMapping,
   type LearnedMessage,
 } from '@dj/controller-host';
@@ -263,6 +264,7 @@ export class ControllerService {
     outputName?: string,
     manual = true,
     scriptGlobal?: unknown,
+    realm?: { global: object },
   ): LoadedMapping {
     if (manual) this.userLoaded = true;
     const mapping = parseMidiMapping(xml);
@@ -299,6 +301,8 @@ export class ControllerService {
       midi,
       console,
       scriptGlobal,
+      undefined,
+      realm,
     );
 
     const router = new MidiRouter({
@@ -381,21 +385,43 @@ export class ControllerService {
     }
     const js = parts.join('\n;\n');
 
-    const scriptGlobal = await this.buildScriptGlobal();
+    // Each mapping gets its OWN JS realm (a hidden iframe), like Mixxx gives each
+    // controller its own engine: some mappings extend built-in prototypes (Launchpad
+    // Mini does `Key = Object; Key.prototype.color = ...`), which in the app's realm
+    // would leak into everything else.
+    const realm = this.newRealm();
+    const scriptGlobal = await this.buildScriptGlobal(realm);
+    if (xmlFilename.endsWith('.hid.xml')) {
+      await this.loadHidMapping(xml, js, scriptGlobal, realm);
+      return null;
+    }
     console.log(
       `[midi] loading Mixxx mapping "${mapping.name}" (${fileNames.length} script file(s))`,
     );
     // Bind to the user's explicitly-picked device when given; else fall back to
     // matching the mapping name against connected devices (token match).
-    return this.loadMapping(xml, js, deviceName, deviceName, manual, scriptGlobal);
+    return this.loadMapping(xml, js, deviceName, deviceName, manual, scriptGlobal, realm);
   }
 
   /**
    * Build the Mixxx `script` global by running common-controller-scripts.js (it defines
    * `var script = {}; script.foo = …`). Cached — it's the same for every mapping.
    */
-  private async buildScriptGlobal(): Promise<unknown> {
-    if (this.scriptGlobalCache) return this.scriptGlobalCache;
+  private realmFrame: HTMLIFrameElement | null = null;
+
+  /** A fresh JS realm for the next mapping (the previous one is discarded). */
+  private newRealm(): { global: object } {
+    this.realmFrame?.remove();
+    const f = document.createElement('iframe');
+    f.style.display = 'none';
+    f.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(f);
+    this.realmFrame = f;
+    return { global: f.contentWindow as unknown as object };
+  }
+
+  private async buildScriptGlobal(realm?: { global: object }): Promise<unknown> {
+    if (!realm && this.scriptGlobalCache) return this.scriptGlobalCache;
     const src = await window.dj.controllersReadFile('common-controller-scripts.js');
     if (!src) {
       console.warn('[midi] common-controller-scripts.js not found — `script` helpers unavailable');
@@ -404,12 +430,14 @@ export class ControllerService {
     }
     try {
       // Run it in a scope with engine/console; recover the `script` object via `this`.
-      const factory = new Function(
+      const F = (realm?.global as { Function?: FunctionConstructor } | undefined)?.Function ?? Function;
+      const factory = new F(
         'engine',
         'console',
         `${src}\n; try { this.script = script; } catch(e){} ; return this;`,
       );
       const out = factory.call({}, this.engine, console) as { script?: unknown };
+      if (realm) return out.script ?? {};
       this.scriptGlobalCache = out.script ?? {};
     } catch (e) {
       console.warn('[midi] failed to build `script` global', e);
@@ -466,6 +494,74 @@ export class ControllerService {
     return this.findOutput(name);
   }
 
+  private hid: { device: HIDDevice; onInput: (e: HIDInputReportEvent) => void; shutdown: () => void } | null = null;
+
+  /**
+   * Load a Mixxx HID mapping over WebHID: pick the device the mapping declares
+   * (<devices><product vendor_id product_id usage_page usage>), read its feature reports
+   * before init() (calibration), size not-yet-received input reports from the descriptor,
+   * and feed every input report to the mapping's incomingData (report id prepended, Mixxx).
+   */
+  async loadHidMapping(xml: string, js: string, scriptGlobal: unknown, realm: { global: object }): Promise<void> {
+    if (!('hid' in navigator)) throw new Error('WebHID is not available');
+    const mapping = parseMidiMapping(xml);
+    this.engine.setMappingSettings(mapping.settings);
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    const filters = [...doc.querySelectorAll('devices product')].map((p) => {
+      const n = (a: string) => (p.getAttribute(a) ? Number(p.getAttribute(a)) : undefined);
+      return { vendorId: n('vendor_id'), productId: n('product_id'), usagePage: n('usage_page'), usage: n('usage') };
+    }).map((f) => Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined && !Number.isNaN(v))) as HIDDeviceFilter);
+    const hid = (navigator as Navigator & { hid: HID }).hid;
+    let [device] = (await hid.getDevices()).filter((d) => filters.some((f) => (!f.vendorId || f.vendorId === d.vendorId) && (!f.productId || f.productId === d.productId)));
+    if (!device) [device] = await hid.requestDevice({ filters });
+    if (!device) throw new Error(`no ${mapping.name} connected`);
+    if (!device.opened) await device.open();
+    this.disposeCurrent();
+    const sizes = new Map<string, number>();
+    const featureIds: number[] = [];
+    for (const c of device.collections) {
+      for (const [kind, reports] of [['input', c.inputReports ?? []], ['feature', c.featureReports ?? []]] as const) {
+        for (const r of reports) {
+          const bits = (r.items ?? []).reduce((a, it) => a + (it.reportSize ?? 0) * (it.reportCount ?? 0), 0);
+          sizes.set(`${kind}:${r.reportId}`, Math.ceil(bits / 8));
+          if (kind === 'feature' && r.reportId != null) featureIds.push(r.reportId);
+        }
+      }
+    }
+    const ctrl = new HidController(
+      {
+        sendReport: (id, d) => device!.sendReport(id, d as Uint8Array<ArrayBuffer>),
+        sendFeatureReport: (id, d) => device!.sendFeatureReport(id, d as Uint8Array<ArrayBuffer>),
+        receiveFeatureReport: async (id) => {
+          const v = await device!.receiveFeatureReport(id);
+          return new Uint8Array(v.buffer, v.byteOffset + 1, v.byteLength - 1); // drop the id byte
+        },
+      },
+      (kind, id) => sizes.get(`${kind}:${id}`) ?? 0,
+    );
+    await ctrl.prefetchFeatures(featureIds);
+    const midi = { sendShortMsg: () => {}, sendSysexMsg: () => {} };
+    const { prefixObjects } = runMappingScript(js, mapping, this.engine, midi, console, scriptGlobal, ctrl.api(), realm);
+    const prefixes = mapping.scriptFiles.map((f) => f.functionPrefix).filter(Boolean);
+    const onInput = (e: HIDInputReportEvent) => {
+      const data = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength);
+      ctrl.recordInput(e.reportId, data);
+      const framed = HidController.framed(e.reportId, data);
+      for (const p of prefixes) (prefixObjects[p] as { incomingData?: (d: Uint8Array, l: number) => void } | undefined)?.incomingData?.(framed, framed.length);
+    };
+    device.addEventListener('inputreport', onInput);
+    for (const p of prefixes) prefixObjects[p]?.init?.(mapping.name, false);
+    this.hid = {
+      device,
+      onInput,
+      shutdown: () => {
+        for (const p of prefixes) prefixObjects[p]?.shutdown?.();
+      },
+    };
+    this.userLoaded = true;
+    console.log(`[hid] mapping "${mapping.name}" attached to ${device.productName}`);
+  }
+
   private findInput(name: string): MIDIInput | null {
     return matchPort([...(this.access?.inputs.values() ?? [])], name);
   }
@@ -475,6 +571,16 @@ export class ControllerService {
   }
 
   private disposeCurrent(): void {
+    if (this.hid) {
+      try {
+        this.hid.shutdown();
+      } catch {
+        /* mapping shutdown failed */
+      }
+      this.hid.device.removeEventListener('inputreport', this.hid.onInput);
+      this.hid = null;
+      this.engine.stopAllTimers();
+    }
     if (this.current) {
       this.current.input?.removeEventListener(
         'midimessage',

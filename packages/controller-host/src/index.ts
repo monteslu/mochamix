@@ -38,3 +38,4 @@ export {
   type RunMappingResult,
 } from './script-runtime.js';
 export { isLearnable, learnedKind, applyLearned, emptyMapping, type LearnedMessage } from './midi-learn.js';
+export { HidController, type HidTransport } from './hid.js';

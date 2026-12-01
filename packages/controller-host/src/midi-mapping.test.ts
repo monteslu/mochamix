@@ -144,3 +144,16 @@ describe('MidiRouter', () => {
     expect(midiKey(0xb0, 0x08)).toBe(midiKey(0xb0, 0x08));
   });
 });
+
+import { parseMidiMapping as parse2 } from './midi-mapping.js';
+describe('mapping <settings> nested in <row>', () => {
+  it('finds option defaults at any group/row depth', () => {
+    const xml = `<?xml version="1.0"?><MixxxControllerPreset><info><name>x</name></info>
+      <settings><group label="g"><row orientation="vertical">
+        <option variable="beatJumpA" type="real" default="4" label="a"/>
+        <option variable="color" type="enum" label="c"><value label="R">red</value><value label="B" default="true">blue</value></option>
+      </row></group><option variable="top" type="boolean" default="true" label="t"/></settings>
+      <controller id="x"><scriptfiles/><controls/><outputs/></controller></MixxxControllerPreset>`;
+    expect(parse2(xml).settings).toEqual({ top: true, beatJumpA: 4, color: 'blue' });
+  });
+});

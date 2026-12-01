@@ -161,12 +161,17 @@ export function parseMidiMapping(xml: string): MidiMapping {
 function parseSettings(settings: any): Record<string, string | number | boolean> {
   const out: Record<string, string | number | boolean> = {};
   if (!settings) return out;
-  // <option> can be nested under <group> or directly; gather all of them.
+  // <option> can sit directly under <settings>, or nested in <group> and <row> layout
+  // elements to any depth (the Traktor S4 MK3 uses <group><row><option>); gather them all.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const options: any[] = [
-    ...asArray(settings.option),
-    ...asArray(settings.group).flatMap((g: any) => asArray(g.option)),
-  ];
+  const options: any[] = [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const walk = (node: any): void => {
+    if (!node || typeof node !== 'object') return;
+    options.push(...asArray(node.option));
+    for (const child of [...asArray(node.group), ...asArray(node.row)]) walk(child);
+  };
+  walk(settings);
   for (const opt of options) {
     const variable = opt['@_variable'];
     if (!variable) continue;

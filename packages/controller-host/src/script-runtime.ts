@@ -52,7 +52,22 @@ export function runMappingScript(
   logger: Console = console,
   /** The `script` global (Mixxx common-controller-scripts.js helpers), if provided. */
   scriptGlobal?: unknown,
+  /** The `controller` global (Mixxx HID / bulk API: send, sendOutputReport, ...). */
+  controllerGlobal?: unknown,
+  /**
+   * A separate JavaScript realm to run the mapping in (an iframe's window in the app, a
+   * node:vm context in tests). Mixxx gives every controller its own JS engine; mappings
+   * rely on it (Novation Launchpad Mini does `Key = Object; Key.prototype.color = ...`,
+   * which in a shared realm pollutes Object.prototype for the WHOLE app). Defaults to the
+   * host realm for backward compatibility.
+   */
+  realm?: { global: object },
 ): RunMappingResult {
+  const R = (realm?.global ?? globalThis) as Record<PropertyKey, unknown> & {
+    Object: ObjectConstructor;
+    Function: FunctionConstructor;
+  };
+  const RObject = R.Object;
   // A surface the script's top-level `var X = ...` / `X = ...` attach to, AND the
   // `this`/global that helper libraries attach to: lodash sets `this._`, and
   // midi-components-0.0.js ends with `global.components = exports` (global === this).
@@ -64,7 +79,7 @@ export function runMappingScript(
   // any `_` definition to be configurable (so it can be redefined) by patching
   // Object.defineProperty for the duration of the run, then restore it. This keeps each
   // mapping load independent without polluting/locking the host global.
-  const realDefineProperty = Object.defineProperty;
+  const realDefineProperty = RObject.defineProperty;
   const patchedDefineProperty = function (
     obj: object,
     prop: PropertyKey,
@@ -79,8 +94,8 @@ export function runMappingScript(
   // methods read as undefined. (App sessions are fresh; this matters for back-to-back
   // loads / the bulk test.)
   try {
-    const host = globalThis as unknown as Record<PropertyKey, unknown>;
-    const d = Object.getOwnPropertyDescriptor(host, '_');
+    const host = R;
+    const d = RObject.getOwnPropertyDescriptor(host, '_');
     if (d) {
       if (!d.configurable) realDefineProperty(host, '_', { ...d, configurable: true });
       delete host['_'];
@@ -88,7 +103,7 @@ export function runMappingScript(
   } catch {
     /* ignore */
   }
-  Object.defineProperty = patchedDefineProperty as typeof Object.defineProperty;
+  RObject.defineProperty = patchedDefineProperty as typeof Object.defineProperty;
 
   const scope: Record<string, unknown> = {};
   // Pre-seed CONFIGURABLE placeholders for the globals helper libs define via
@@ -148,11 +163,11 @@ export function runMappingScript(
   // reads fall through scope → globalThis (so `_`, `components`, the prefixes all
   // resolve), writes land on scope. The `has` trap returns true so `with` intercepts
   // every bare identifier (and our injected params still shadow correctly).
-  const host = (typeof globalThis !== 'undefined' ? globalThis : {}) as Record<PropertyKey, unknown>;
+  const host = R;
   // The injected function params must NOT be intercepted by `with` (else they'd resolve
   // to the proxy → undefined). Returning false from `has` for them lets the parameter
   // win; everything else is intercepted so it resolves scope → host.
-  const params = new Set(['engine', 'midi', 'console', 'script']);
+  const params = new Set(['engine', 'midi', 'console', 'script', 'controller']);
   const proxy = new Proxy(scope, {
     has: (_t, prop) => !params.has(prop as string),
     get: (target, prop) => (prop in target ? target[prop as string] : host[prop]),
@@ -163,11 +178,11 @@ export function runMappingScript(
   });
   const body = `with (this) {\n${js}\n;${exporter}\n} return this;`;
    
-  const factory = new Function('engine', 'midi', 'console', 'script', body);
+  const factory = new R.Function('engine', 'midi', 'console', 'script', 'controller', body);
   try {
-    factory.call(proxy, engine, midi, logger, scriptGlobal ?? {});
+    factory.call(proxy, engine, midi, logger, scriptGlobal ?? {}, controllerGlobal ?? {});
   } finally {
-    Object.defineProperty = realDefineProperty; // restore
+    RObject.defineProperty = realDefineProperty; // restore
   }
   const result = scope; // prefixes/components were written onto scope via the proxy
 

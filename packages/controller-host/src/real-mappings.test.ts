@@ -26,9 +26,15 @@ function realBus() {
   return bus;
 }
 
-function buildScriptGlobal(engine: EngineApi): unknown {
+/** A fresh JS realm per mapping (Mixxx runs each controller in its own engine). */
+function freshRealm(): { global: { Function: FunctionConstructor } } {
+  const ctx = vm.createContext({});
+  return { global: vm.runInContext('globalThis', ctx) };
+}
+
+function buildScriptGlobal(engine: EngineApi, realm = freshRealm()): unknown {
   const src = read('common-controller-scripts.js');
-  const factory = new Function('engine', 'console', `${src}\n; try{this.script=script}catch(e){}; return this;`);
+  const factory = new realm.global.Function('engine', 'console', `${src}\n; try{this.script=script}catch(e){}; return this;`);
   return (factory.call({}, engine, console) as { script?: unknown }).script;
 }
 
@@ -42,8 +48,9 @@ function loadMapping(xmlFile: string) {
     .join('\n;\n');
   const engine = new EngineApi({ bus: realBus(), log: () => {} });
   const midi = { sendShortMsg: () => {}, sendSysexMsg: () => {} };
-  const scriptGlobal = buildScriptGlobal(engine); // SAME engine the mapping uses
-  const res = runMappingScript(js, mapping, engine, midi, console, scriptGlobal);
+  const realm = freshRealm();
+  const scriptGlobal = buildScriptGlobal(engine, realm); // SAME engine + realm the mapping uses
+  const res = runMappingScript(js, mapping, engine, midi, console, scriptGlobal, undefined, realm);
   // run init() for each prefix (this is where many mappings touch components/engine)
   for (const sf of mapping.scriptFiles) {
     res.prefixObjects[sf.functionPrefix]?.init?.(mapping.name, false);
@@ -229,4 +236,65 @@ describe.runIf(haveResources)('real Mixxx mappings', () => {
     // incrementally; this ratchets up as we close gaps.)
     expect(ok / index.length).toBeGreaterThan(0.8);
   });
+});
+
+import { readdirSync } from 'node:fs';
+import vm from 'node:vm';
+import { HidController } from './hid.js';
+
+describe('each mapping runs in its own realm', () => {
+  it.skipIf(!haveResources)('Novation Launchpad Mini (Key = Object; Key.prototype.color = ...) does not pollute the app', () => {
+    loadMapping('Novation-Launchpad-Mini.midi.xml');
+    const keys: string[] = [];
+    for (const k in {}) keys.push(k);
+    expect(keys).toEqual([]);
+    expect((String.prototype as unknown as { toInt?: unknown }).toInt).toBeUndefined();
+  });
+});
+
+describe('bundled Mixxx HID mappings load on the HID runtime', () => {
+  const files = haveResources ? readdirSync(DIR).filter((f) => f.endsWith('.hid.xml') && !f.startsWith('Dummy')) : [];
+  it.skipIf(!haveResources)('found the bundled HID mappings', () => {
+    expect(files.length).toBeGreaterThanOrEqual(15);
+  });
+  // These read calibration / initial state from the device in init() (synchronous
+  // getFeatureReport / getInputReport), which needs the real device's report descriptor:
+  // the app prefetches feature reports and sizes input reports from WebHID before init().
+  // Here they are checked to load and expose their entry points; init() needs hardware.
+  const NEEDS_DEVICE = new Set(['EKS Otus.hid.xml', 'Traktor Kontrol S2 Mk1.hid.xml', 'Traktor Kontrol S3.hid.xml', 'Traktor Kontrol S4 MK3.hid.xml', 'Traktor Kontrol Z1.hid.xml', 'Traktor MX2.hid.xml']);
+  for (const f of files) {
+    it.skipIf(!haveResources)(`${f}: parses, runs${NEEDS_DEVICE.has(f) ? ' (init needs the device)' : ', init() + incomingData'} without throwing`, () => {
+      const mapping = parseMidiMapping(read(f));
+      const js = mapping.scriptFiles
+        .map((s) => s.filename)
+        .filter((fn) => fn && existsSync(join(DIR, fn)))
+        .map((fn) => `// ${fn}\n${read(fn)}`)
+        .join('\n;\n');
+      const engine = new EngineApi({ bus: realBus(), log: () => {} });
+      engine.setMappingSettings(mapping.settings); // the mapping's <settings> defaults (engine.getSetting)
+      const sent: number[] = [];
+      const hid = new HidController({ sendReport: (id) => void sent.push(id), sendFeatureReport: () => {} });
+      const realm = freshRealm();
+      const res = runMappingScript(js, mapping, engine, { sendShortMsg: () => {}, sendSysexMsg: () => {} }, console, buildScriptGlobal(engine, realm), hid.api(), realm);
+      const errors: string[] = [];
+      for (const sf of mapping.scriptFiles) {
+        const p = res.prefixObjects[sf.functionPrefix] as { init?: (n: string, d: boolean) => void; incomingData?: (d: Uint8Array, l: number) => void } | undefined;
+        if (!sf.functionPrefix) continue; // a shared library file (e.g. the HID packet parser)
+        if (NEEDS_DEVICE.has(f)) {
+          if (typeof p?.init !== 'function' || typeof p?.incomingData !== 'function') errors.push(`${sf.functionPrefix}: missing init/incomingData`);
+          continue;
+        }
+        try {
+          p?.init?.(mapping.name, false);
+          // a zeroed input report with id 1 (most devices' main report), padded generously
+          // (real devices send their full report size)
+          p?.incomingData?.(HidController.framed(1, new Uint8Array(8191)), 8192);
+        } catch (e) {
+          errors.push(`${sf.functionPrefix}: ${(e as Error).message}`);
+        }
+      }
+      engine.stopAllTimers();
+      expect(errors).toEqual([]);
+    });
+  }
 });
