@@ -14,8 +14,9 @@ import { LibrarySettings } from './LibrarySettings.js';
 import { DisplaysSettings } from './DisplaysSettings.js';
 import { AppearanceSettings } from './AppearanceSettings.js';
 import { KeyboardSettings } from './KeyboardSettings.js';
+import { BroadcastSettings } from './BroadcastSettings.js';
 
-type TabId = 'sound' | 'decks' | 'waveforms' | 'library' | 'controllers' | 'keyboard' | 'displays' | 'appearance';
+type TabId = 'sound' | 'decks' | 'waveforms' | 'library' | 'controllers' | 'keyboard' | 'broadcast' | 'displays' | 'appearance';
 
 const TABS: Array<{ id: TabId; label: string; icon: string }> = [
   { id: 'sound', label: 'Sound Hardware', icon: '🔊' },
@@ -24,6 +25,7 @@ const TABS: Array<{ id: TabId; label: string; icon: string }> = [
   { id: 'library', label: 'Library', icon: '📁' },
   { id: 'controllers', label: 'Controllers', icon: '🎛' },
   { id: 'keyboard', label: 'Keyboard', icon: '⌨' },
+  { id: 'broadcast', label: 'Broadcast', icon: '📡' },
   { id: 'displays', label: 'Displays', icon: '🖥' },
   { id: 'appearance', label: 'Appearance', icon: '🎨' },
 ];
@@ -60,6 +62,7 @@ export function Preferences({ onClose }: { onClose: () => void }): React.JSX.Ele
             {tab === 'library' && <LibrarySettings />}
             {tab === 'controllers' && <ControllerSettings embedded />}
             {tab === 'keyboard' && <KeyboardSettings />}
+            {tab === 'broadcast' && <BroadcastSettings />}
             {tab === 'displays' && <DisplaysSettings />}
             {tab === 'appearance' && <AppearanceSettings />}
           </section>

@@ -24,6 +24,13 @@ export function sampler(n: number): Group {
   return `[Sampler${n}]`;
 }
 
+/** Live broadcasting (Mixxx [Shoutcast] group). */
+export const BROADCAST: Group = '[Shoutcast]';
+export const BroadcastKeys = {
+  enabled: 'enabled', // 1 = go live
+  status: 'status', // 0 off, 1 connecting/retrying, 2 live, 3 failed
+} as const;
+
 /** Auto DJ (Mixxx [AutoDJ] controls). */
 export const AUTODJ: Group = '[AutoDJ]';
 export const AutoDjKeys = {

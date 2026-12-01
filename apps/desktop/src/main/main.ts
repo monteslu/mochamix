@@ -25,6 +25,7 @@ import { LibraryService } from './library-service.js';
 import { planSet, type QueryOptions } from '@dj/db';
 import type { StoredCue, TrackMetadataPatch } from '../shared/ipc.js';
 import { DriveWatcher } from './drive-watcher.js';
+import { Broadcaster, type BroadcastConfig } from './broadcast.js';
 import {
   readDriveLibrary,
   importInterop,
@@ -560,6 +561,13 @@ function logHistory(trackId: number): void {
   db.logHistory(historySession, trackId);
 }
 ipcMain.handle('library:history', () => getLibrary().db.listHistory());
+// ── Live broadcasting (Icecast PUT source) ──
+const broadcaster = new Broadcaster((status, detail) => {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('broadcast:status', { status, detail });
+});
+ipcMain.handle('broadcast:start', (_e, cfg: BroadcastConfig) => broadcaster.start(cfg));
+ipcMain.handle('broadcast:stop', () => broadcaster.stop());
+ipcMain.on('broadcast:chunk', (_e, chunk: ArrayBuffer) => broadcaster.write(Buffer.from(chunk)));
 // ── DJ drives (USB sticks / SD cards with rekordbox, Serato, Engine libraries) ──
 const driveWatcher = new DriveWatcher((drives) => {
   for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('drives:changed', drives);

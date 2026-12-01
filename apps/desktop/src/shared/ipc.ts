@@ -88,6 +88,21 @@ export interface DjDrive {
   kinds: Array<'rekordbox' | 'serato' | 'engine'>;
 }
 
+/** Icecast connection settings (Preferences > Broadcast). */
+export interface BroadcastSettings {
+  host: string;
+  port: number;
+  mount: string;
+  user?: string;
+  password: string;
+  tls?: boolean;
+  name?: string;
+  description?: string;
+  genre?: string;
+  public?: boolean;
+  bitrateKbps?: number;
+}
+
 export interface LibQuery {
   search?: string;
   sortColumn?: string;
@@ -235,6 +250,11 @@ export interface DjApi {
   libraryRelinkFolder: () => Promise<{ relinked: number; stillMissing: number } | null>;
   /** Groups of likely-duplicate track ids. */
   libraryDuplicates: () => Promise<number[][]>;
+  // live broadcasting
+  broadcastStart: (cfg: BroadcastSettings) => Promise<void>;
+  broadcastStop: () => Promise<void>;
+  broadcastChunk: (chunk: ArrayBuffer) => void;
+  onBroadcastStatus: (cb: (s: { status: string; detail?: string }) => void) => () => void;
   /** Edit user metadata (title/artist/…/comment/rating/color/key). */
   libraryUpdateTrack: (id: number, patch: TrackMetadataPatch) => Promise<void>;
   /** Save generated .stem.mp4 bytes next to the track + link it. Returns the path. */

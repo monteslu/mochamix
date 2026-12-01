@@ -305,6 +305,12 @@ export function makeBrowserDj(demo?: {
     libraryCratesForTrack: async () => [],
     libraryHistory: async () => [],
     drivesList: async () => [],
+    broadcastStart: async () => {
+      throw new Error('broadcasting needs the desktop app');
+    },
+    broadcastStop: async () => {},
+    broadcastChunk: () => {},
+    onBroadcastStatus: () => () => {},
     libraryMissing: async () => [],
     librarySuggest: async () => [],
     libraryPlanSet: async () => ({ playlistId: 0, count: 0 }),

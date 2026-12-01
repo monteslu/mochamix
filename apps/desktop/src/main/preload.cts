@@ -83,6 +83,14 @@ const api: DjApi = {
   libraryCratesForTrack: (t) => electron.ipcRenderer.invoke('library:cratesForTrack', t),
   libraryHistory: () => electron.ipcRenderer.invoke('library:history'),
   drivesList: () => electron.ipcRenderer.invoke('drives:list'),
+  broadcastStart: (cfg) => electron.ipcRenderer.invoke('broadcast:start', cfg),
+  broadcastStop: () => electron.ipcRenderer.invoke('broadcast:stop'),
+  broadcastChunk: (chunk) => electron.ipcRenderer.send('broadcast:chunk', chunk),
+  onBroadcastStatus: (cb) => {
+    const listener = (_e: unknown, s: unknown) => cb(s as never);
+    electron.ipcRenderer.on('broadcast:status', listener);
+    return () => electron.ipcRenderer.removeListener('broadcast:status', listener);
+  },
   libraryMissing: () => electron.ipcRenderer.invoke('library:missing'),
   librarySuggest: (id, limit) => electron.ipcRenderer.invoke('library:suggest', id, limit),
   libraryPlanSet: (src, name) => electron.ipcRenderer.invoke('library:planSet', src, name),

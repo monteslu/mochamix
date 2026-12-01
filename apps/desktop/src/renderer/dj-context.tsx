@@ -10,6 +10,7 @@
 import { initCuePersistence, cuePersistence } from './cue-persistence.js';
 import { KeyboardService } from './keyboard-service.js';
 import { AutoDj } from './autodj.js';
+import { BroadcastService } from './broadcast-service.js';
 import { applyAutoCues } from './auto-cues.js';
 import { applyLatencyPreference, restoreRouting, restoreInputs } from './audio-routing.js';
 import {
@@ -56,6 +57,7 @@ export interface DjRuntime {
   recordingControl: RecordingControl;
   keyboard: KeyboardService;
   autodj: AutoDj;
+  broadcast: BroadcastService;
   /** True once the AudioContext has been started (needs a user gesture). */
   started: boolean;
   start: () => Promise<void>;
@@ -77,6 +79,7 @@ function buildRuntime(): {
   recordingControl: RecordingControl;
   keyboard: KeyboardService;
   autodj: AutoDj;
+  broadcast: BroadcastService;
 } {
   // Persist `persist:true` controls (keylock, smart fader, crossfader curve, etc.)
   // to localStorage so they survive restarts.
@@ -193,7 +196,9 @@ function buildRuntime(): {
       /* ignore */
     }
   });
+  const broadcast = new BroadcastService(engine, bus);
   const runtime = {
+    broadcast,
     autodj,
     keyboard,
     bus,
@@ -322,6 +327,7 @@ export function DjProvider({ children }: { children: ReactNode }): React.JSX.Ele
         recordingControl: runtime.recordingControl,
         keyboard: runtime.keyboard,
         autodj: runtime.autodj,
+        broadcast: runtime.broadcast,
         started,
         start,
       }}
