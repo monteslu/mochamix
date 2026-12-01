@@ -29,6 +29,9 @@ export function Deck({ deckIndex, side = 'left' }: Props): React.JSX.Element {
   const [bpmLock, setBpmLock] = useControl(grp, DeckKeys.bpmLock);
   const [sync, setSync] = useControl(grp, DeckKeys.syncEnabled);
   const [quantize, setQuantize] = useControl(grp, DeckKeys.quantize);
+  const [slip, setSlip] = useControl(grp, DeckKeys.slipEnabled);
+  const [reverse, setReverse] = useControl(grp, DeckKeys.reverse);
+  const [censor, setCensor] = useState(false);
   const trackLoaded = useControlValue(grp, DeckKeys.trackLoaded);
   const duration = useControlValue(grp, DeckKeys.duration);
   const rateRatio = useControlValue(grp, DeckKeys.rateRatio);
@@ -285,6 +288,33 @@ export function Deck({ deckIndex, side = 'left' }: Props): React.JSX.Element {
         </button>
         <button className="tiny bend" onPointerDown={() => startBend(1)} title="pitch bend up">
           ›
+        </button>
+        <button
+          className={`tiny ${slip > 0.5 ? 'active' : ''}`}
+          onClick={() => setSlip(slip > 0.5 ? 0 : 1)}
+          title="Slip: loops, scratches and reverse play over a ghost track; turn off (or release) to land where the song would be"
+        >
+          SLIP
+        </button>
+        <button
+          className={`tiny ${reverse > 0.5 || censor ? 'active' : ''}`}
+          onPointerDown={(e) => {
+            if (e.shiftKey) {
+              setReverse(reverse > 0.5 ? 0 : 1); // shift: latch reverse play
+              return;
+            }
+            setCensor(true);
+            bus.set(grp, DeckKeys.reverseRoll, 1); // hold: censor (reverse over slip)
+            const up = () => {
+              setCensor(false);
+              bus.set(grp, DeckKeys.reverseRoll, 0);
+              window.removeEventListener('pointerup', up);
+            };
+            window.addEventListener('pointerup', up);
+          }}
+          title="Hold: CENSOR (plays backwards, lands back in time on release). Shift-click: latch reverse play."
+        >
+          REV
         </button>
         {/* Headphone cue (PFL) lives in the mixer channel strip now (below the fader). */}
       </div>

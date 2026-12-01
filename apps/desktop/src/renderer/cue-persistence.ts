@@ -232,6 +232,12 @@ let instance: CuePersistence | null = null;
 export function initCuePersistence(bus: ControlBus, numDecks: number, storage: CueStorage): CuePersistence {
   instance?.dispose();
   instance = new CuePersistence(bus, numDecks, storage);
+  // Quitting (or reloading) right after a cue edit must not lose it: flush the debounce.
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeunload', () => {
+      for (let d = 0; d < numDecks; d++) instance?.flush(d);
+    });
+  }
   return instance;
 }
 export function cuePersistence(): CuePersistence | null {

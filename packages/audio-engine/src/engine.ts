@@ -382,7 +382,12 @@ export class Engine {
     const bpm = this.bus.get(g, DeckKeys.fileBpm);
     const fbf = this.bus.get(g, DeckKeys.firstBeatFrame);
     const grid = makeGrid(bpm, fbf >= 0 ? fbf : 0, this.audioContext?.sampleRate ?? 48000);
-    return grid ? nearestBeatFrame(grid, frame) : frame;
+    if (!grid) return frame;
+    // The nearest beat can lie before the track start (or past its end): keep it inside
+    // the track, else a cue near 0 snaps to a negative frame and is lost.
+    const snapped = nearestBeatFrame(grid, frame);
+    const len = this.bus.get(g, DeckKeys.trackSamples);
+    return snapped < 0 || (len > 0 && snapped >= len) ? frame : snapped;
   }
 
   /** Seek a deck to an absolute source frame (and reflect it on the bus). */

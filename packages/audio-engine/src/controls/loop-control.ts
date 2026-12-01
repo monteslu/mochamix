@@ -130,6 +130,7 @@ export class LoopControl {
   }
 
   private rollReturnFrame = -1;
+  private rollSlipWas = false;
 
   /** Beats to move per loop_move_forward/backward (Mixxx uses beatjump_size). */
   private moveSize(): number {
@@ -256,21 +257,22 @@ export class LoopControl {
 
   /** beatlooproll press: remember where we are and start a beatloop_size loop. */
   private beatloopRollStart(): void {
+    // A true slip roll (Mixxx): slip turns on for the roll, so the ghost position keeps
+    // running under the loop and the release lands exactly where the song would be.
+    this.rollSlipWas = this.deps.bus.get(this.deps.group, DeckKeys.slipEnabled) > 0.5;
     this.rollReturnFrame = this.deps.positionFrames();
+    this.deps.bus.set(this.deps.group, DeckKeys.slipEnabled, 1);
     this.beatloop(this.deps.bus.get(this.deps.group, DeckKeys.beatloopSize) || 4);
   }
 
-  /** beatlooproll release: exit the loop and resume where playback would be now. */
+  /** beatlooproll release: exit the loop; slip off snaps playback to the ghost. */
   private beatloopRollEnd(): void {
+    if (this.rollReturnFrame < 0) return;
+    this.rollReturnFrame = -1;
     this.setEnabled(false);
-    // Where the deck would be if the roll hadn't happened ~= current pos (the loop kept
-    // it inside the region); resume from the remembered onset + elapsed is approximated
-    // by just exiting in place. If we stored an onset, seek forward past the loop.
-    if (this.rollReturnFrame >= 0) {
-      // Resume at the loop's would-be exit (start + one loop length past return).
-      this.deps.seekFrames?.(Math.max(this.rollReturnFrame, this.deps.positionFrames()));
-      this.rollReturnFrame = -1;
-    }
+    // Restoring slip (off) makes the engine snap to the ghost position. If the DJ already
+    // had slip on, it stays on and the snap happens when they release slip themselves.
+    if (!this.rollSlipWas) this.deps.bus.set(this.deps.group, DeckKeys.slipEnabled, 0);
   }
 
   /** Jump `beats` (signed) without looping — beatjump. */

@@ -54,7 +54,10 @@ test('cues: hotcues + labels set on a library track survive an app restart', asy
     expect(r.error).toBeUndefined();
     const set = await first.mcp('deck', { deck: 1, op: 'cues', cues: [{ n: 1, seconds: 2, label: 'Drop' }, { n: 3, seconds: 8 }] });
     expect(JSON.stringify(set)).toContain('"set\\": true');
-    await first.page.waitForTimeout(800); // debounce → DB
+    // wait until the debounced save has really reached the DB before killing the app
+    await expect
+      .poll(async () => (await first.page.evaluate((id) => window.dj.libraryGetCues(id), trackId)).filter((c) => c.hotcue >= 0).length, { timeout: 20_000 })
+      .toBe(2);
   } finally {
     await first.close();
   }
@@ -62,15 +65,19 @@ test('cues: hotcues + labels set on a library track survive an app restart', asy
   const second = await launchApp(profile);
   try {
     await second.mcp('deck', { deck: 1, op: 'load', trackId });
-    const state = await second.page.evaluate(() => {
-      const dj = (window as unknown as { __dj: { bus: { get: (g: string, k: string) => number } } }).__dj;
-      return {
-        h1: dj.bus.get('[Channel1]', 'hotcue_1_enabled'),
-        h3: dj.bus.get('[Channel1]', 'hotcue_3_enabled'),
-        h2: dj.bus.get('[Channel1]', 'hotcue_2_enabled'),
-        pos1: dj.bus.get('[Channel1]', 'hotcue_1_position'),
-      };
-    });
+    const read = () =>
+      second.page.evaluate(() => {
+        const dj = (window as unknown as { __dj: { bus: { get: (g: string, k: string) => number } } }).__dj;
+        return {
+          h1: dj.bus.get('[Channel1]', 'hotcue_1_enabled'),
+          h3: dj.bus.get('[Channel1]', 'hotcue_3_enabled'),
+          h2: dj.bus.get('[Channel1]', 'hotcue_2_enabled'),
+          pos1: dj.bus.get('[Channel1]', 'hotcue_1_position'),
+        };
+      });
+    // the restore is async (IPC to the library DB): poll until it lands
+    await expect.poll(async () => (await read()).h1, { timeout: 20_000 }).toBe(1);
+    const state = await read();
     expect(state.h1).toBe(1);
     expect(state.h3).toBe(1);
     expect(state.h2).toBe(0);

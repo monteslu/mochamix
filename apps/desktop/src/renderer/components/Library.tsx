@@ -218,6 +218,8 @@ export function Library(): React.JSX.Element {
     }
   }, [search, sortCol, sortDesc, view]);
 
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
   useEffect(() => {
     void refresh();
   }, [refresh]);
@@ -249,6 +251,7 @@ export function Library(): React.JSX.Element {
     if (!window.dj?.onScanProgress) return;
     return window.dj.onScanProgress((p) => {
       setScanning(p.current === 'done' ? null : `scanning… ${p.scanned} files, ${p.added} added`);
+      if (p.current === 'done') void refreshRef.current();
     });
   }, []);
 

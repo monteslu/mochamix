@@ -63,20 +63,25 @@ const HELPERS = `
     set(n, k, v) { set(n === 0 ? '[Master]' : g(n), k, v); return v; },
     /** Set hotcues from seconds (e.g. Cheerion's kgrd cues): seek, hotcue_N_set, restore. */
     async setCues(n, cues) {
+      // Write each hotcue directly in frames (deterministic; seeking + hotcue_set raced
+      // the engine under load and could quantize to the wrong beat).
       const dur = get(g(n), 'duration');
-      if (!(dur > 0)) throw new Error('deck ' + n + ' has no track loaded');
-      const was = get(g(n), 'playposition');
+      const frames = get(g(n), 'track_samples');
+      if (!(dur > 0) || !(frames > 0)) throw new Error('deck ' + n + ' has no track loaded');
+      const sr = frames / dur;
+      const palette = [0xff5a5a, 0xffb84d, 0x4ade80, 0x37b6ff, 0xa78bfa, 0xf472b6, 0x42d4f4, 0xf2f2ff];
       const done = [];
       for (const c of cues) {
         if (!(c.n >= 1 && c.n <= 36) || !(c.seconds >= 0 && c.seconds < dur)) continue;
-        set(g(n), 'playposition', c.seconds / dur);
-        await new Promise((r) => setTimeout(r, 40));
-        set(g(n), 'hotcue_' + c.n + '_clear', 1); set(g(n), 'hotcue_' + c.n + '_clear', 0);
-        set(g(n), 'hotcue_' + c.n + '_set', 1); set(g(n), 'hotcue_' + c.n + '_set', 0);
+        const k = 'hotcue_' + c.n + '_';
+        set(g(n), k + 'position', Math.round(c.seconds * sr));
+        set(g(n), k + 'type', 1);
+        set(g(n), k + 'endposition', -1);
+        if (!get(g(n), k + 'color')) set(g(n), k + 'color', palette[(c.n - 1) % 8]);
+        set(g(n), k + 'enabled', 1);
         if (c.label) dj.setCueLabel(n - 1, c.n - 1, c.label);
-        done.push({ n: c.n, seconds: c.seconds, label: c.label ?? null, set: get(g(n), 'hotcue_' + c.n + '_enabled') > 0.5 });
+        done.push({ n: c.n, seconds: c.seconds, label: c.label ?? null, set: get(g(n), k + 'enabled') > 0.5 });
       }
-      set(g(n), 'playposition', was);
       return { deck: n, cues: done };
     },
     jumpCue(n, k) {

@@ -747,7 +747,14 @@ app.whenReady().then(() => {
     window: () => (mainWin.isDestroyed() ? null : mainWin),
     query: (search) => getLibrary().query(search ? { search } : {}),
     recordingsDir: () => join(app.getPath('music'), 'MochaMix Recordings'),
-    scan: (dir) => getLibrary().scanDirectory(dir, () => {}),
+    // Progress goes to the window like a UI scan, so the library view refreshes when an
+    // agent adds a folder.
+    scan: async (dir) => {
+      const send = (p: unknown) => (mainWin.isDestroyed() ? undefined : mainWin.webContents.send('library:scanProgress', p));
+      const r = await getLibrary().scanDirectory(dir, send);
+      send({ scanned: 0, added: 0, current: 'done' });
+      return r;
+    },
   })
     .then(({ url }) => console.log(`[mcp] MochaMix MCP at ${url}`))
     .catch((e: Error) => console.warn(`[mcp] not started: ${e.message}`));
