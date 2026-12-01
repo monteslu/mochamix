@@ -30,9 +30,9 @@ export interface BusNodes {
   /** Decks connect their pre-fader PFL tap here (gated by pfl). */
   pflIn: GainNode;
   /** Final per-bus output nodes — what the routing layer connects to a device. */
-  master: GainNode;
-  booth: GainNode;
-  headphone: GainNode;
+  master: AudioNode;
+  booth: AudioNode;
+  headphone: AudioNode;
 }
 
 const RAMP = 0.012;
@@ -73,6 +73,9 @@ export function createMixBuses(ctx: BaseAudioContext, bus: ControlBus): {
   masterIn.connect(balSplit);
   balSplit.connect(balL, 0).connect(balMerge, 0, 0);
   balSplit.connect(balR, 1).connect(balMerge, 0, 1);
+  // Output delay compensation (ms → DelayNode) on each bus, after its gain: lets a DJ
+  // line the booth/headphones up with a PA that is delayed elsewhere (Mixxx output delay).
+  const MAX_DELAY_S = 0.5;
   balMerge.connect(master);
 
   // Booth bus: the master mix at an independent gain.
@@ -137,11 +140,30 @@ export function createMixBuses(ctx: BaseAudioContext, bus: ControlBus): {
     bus.connect(MASTER, MasterKeys.balance, setBalance),
   ];
 
+  // The bus OUTPUT nodes the router connects are the delays (gain → delay → device).
+  const masterOut = new DelayNode(ctx, { maxDelayTime: MAX_DELAY_S });
+  const boothOut = new DelayNode(ctx, { maxDelayTime: MAX_DELAY_S });
+  const headOut = new DelayNode(ctx, { maxDelayTime: MAX_DELAY_S });
+  master.connect(masterOut);
+  booth.connect(boothOut);
+  headphone.connect(headOut);
+  const setDelay = (d: DelayNode) => (ms: number) =>
+    d.delayTime.setValueAtTime(Math.max(0, Math.min(MAX_DELAY_S * 1000, ms)) / 1000, now());
+  const delays: Array<[string, DelayNode]> = [
+    [MasterKeys.delay, masterOut],
+    [MasterKeys.boothDelay, boothOut],
+    [MasterKeys.headDelay, headOut],
+  ];
+  for (const [k, d] of delays) {
+    setDelay(d)(bus.get(MASTER, k));
+    offs.push(bus.connect(MASTER, k, setDelay(d)));
+  }
+
   return {
-    nodes: { masterIn, pflIn, master, booth, headphone },
+    nodes: { masterIn, pflIn, master: masterOut, booth: boothOut, headphone: headOut },
     dispose: () => {
       for (const off of offs) off();
-      for (const n of [masterIn, pflIn, master, booth, headphone, headMasterGain, headPflGain, balSplit, balMerge, balL, balR, headNormal, splitPfl, splitMain, splitMerge, headSplitGain]) {
+      for (const n of [masterIn, pflIn, master, booth, headphone, headMasterGain, headPflGain, balSplit, balMerge, balL, balR, headNormal, splitPfl, splitMain, splitMerge, headSplitGain, masterOut, boothOut, headOut]) {
         n.disconnect();
       }
     },

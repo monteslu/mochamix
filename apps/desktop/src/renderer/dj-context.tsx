@@ -9,6 +9,7 @@
 
 import { initCuePersistence, cuePersistence } from './cue-persistence.js';
 import { KeyboardService } from './keyboard-service.js';
+import { applyLatencyPreference, restoreRouting } from './audio-routing.js';
 import {
   createContext,
   useContext,
@@ -194,7 +195,9 @@ export function DjProvider({ children }: { children: ReactNode }): React.JSX.Ele
     if (started) {
       return;
     }
+    await applyLatencyPreference(runtime.engine);
     await runtime.engine.start();
+    void restoreRouting(runtime.engine);
     setStarted(true);
     // Once the AudioContext exists we can decode, so kick off background analysis
     // of any songs the library hasn't processed yet (app-load / reload catch-up).

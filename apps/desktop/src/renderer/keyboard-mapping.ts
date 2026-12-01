@@ -119,9 +119,6 @@ export const TOGGLE_KEYS = new Set([
   'passthrough',
   'loop_enabled',
   'reverse',
-  'button_parameter1',
-  'button_parameter2',
-  'button_parameter3',
   'toggle_recording',
   'smart_fader_enabled',
 ]);

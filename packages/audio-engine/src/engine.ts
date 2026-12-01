@@ -89,12 +89,27 @@ export class Engine {
     return this.ctx;
   }
 
+  /** AudioContext latency hint: 'interactive' (lowest), 'balanced', 'playback', or
+   *  seconds. Read at start(); changing it later needs an app reload. */
+  latencyHint: AudioContextLatencyCategory | number = 'interactive';
+
+  /** Measured audio latency in ms: the graph's base latency + the device output latency. */
+  latencyMs(): { base: number; output: number; sampleRate: number } | null {
+    const c = this.ctx;
+    if (!c) return null;
+    return {
+      base: (c.baseLatency ?? 0) * 1000,
+      output: ((c as AudioContext & { outputLatency?: number }).outputLatency ?? 0) * 1000,
+      sampleRate: c.sampleRate,
+    };
+  }
+
   /** Boot the audio graph. Must be called from a user gesture (autoplay policy). */
   async start(): Promise<void> {
     if (this.ctx) {
       return;
     }
-    const ctx = new AudioContext({ latencyHint: 'interactive' });
+    const ctx = new AudioContext({ latencyHint: this.latencyHint });
     this.ctx = ctx;
 
     await ctx.audioWorklet.addModule(this.workletUrl);

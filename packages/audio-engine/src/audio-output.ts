@@ -56,7 +56,7 @@ export class AudioOutputRouter {
       .map((d) => ({ deviceId: d.deviceId, label: d.label || 'Unknown output' }));
   }
 
-  private busNode(bus: BusType): GainNode {
+  private busNode(bus: BusType): AudioNode {
     return bus === 'master'
       ? this.buses.master
       : bus === 'booth'

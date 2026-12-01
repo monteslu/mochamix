@@ -7,7 +7,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { BusType, OutputDevice } from '@dj/audio-engine';
-import { useDj } from '../dj-context.js';
+import { useDj, useControlValue } from '../dj-context.js';
+import { MASTER, MasterKeys } from '@dj/control-bus';
+import { saveRouting } from '../audio-routing.js';
 
 const BUSES: Array<{ id: BusType; label: string; hint: string }> = [
   { id: 'master', label: 'Master / PA', hint: 'main mix to the speakers' },
@@ -22,7 +24,23 @@ export function AudioSettings({
   onClose?: () => void;
   embedded?: boolean;
 }): React.JSX.Element {
-  const { engine, started, start } = useDj();
+  const { engine, bus, started, start } = useDj();
+  const split = useControlValue(MASTER, MasterKeys.headSplit);
+  const balance = useControlValue(MASTER, MasterKeys.balance);
+  const delays = {
+    master: useControlValue(MASTER, MasterKeys.delay),
+    headphone: useControlValue(MASTER, MasterKeys.headDelay),
+    booth: useControlValue(MASTER, MasterKeys.boothDelay),
+  };
+  const DELAY_KEY: Record<BusType, string> = { master: MasterKeys.delay, headphone: MasterKeys.headDelay, booth: MasterKeys.boothDelay };
+  const [latencyPref, setLatencyPref] = useState('interactive');
+  const [latency, setLatency] = useState<ReturnType<typeof engine.latencyMs>>(null);
+  useEffect(() => {
+    void window.dj.settingsGet('audioLatency').then((v) => v && setLatencyPref(v));
+    const t = setInterval(() => setLatency(engine.latencyMs()), 1000);
+    setLatency(engine.latencyMs());
+    return () => clearInterval(t);
+  }, [engine]);
   const [devices, setDevices] = useState<OutputDevice[]>([]);
   const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -57,6 +75,7 @@ export function AudioSettings({
       try {
         await engine.setOutputDevice(bus, deviceId);
         setAssignments((a) => ({ ...a, [bus]: deviceId }));
+        void saveRouting(engine);
         setError(null);
       } catch (e) {
         setError(`Could not route ${bus} to that device: ${e}`);
@@ -97,12 +116,69 @@ export function AudioSettings({
                   </option>
                 ))}
               </select>
+              <label className="bus-delay" title="Output delay compensation (ms)">
+                <input
+                  type="number"
+                  min={0}
+                  max={500}
+                  step={1}
+                  value={Math.round(delays[b.id])}
+                  onChange={(e) => bus.set(MASTER, DELAY_KEY[b.id], Number(e.target.value) || 0)}
+                />
+                <span>ms delay</span>
+              </label>
             </div>
           ))}
         </div>
         <button className="tiny" onClick={() => void refresh()}>
           ↻ rescan devices
         </button>
+
+        <div className="audio-extra">
+          <label className="prefs-row">
+            <input type="checkbox" checked={split > 0.5} onChange={(e) => bus.set(MASTER, MasterKeys.headSplit, e.target.checked ? 1 : 0)} />
+            <span>
+              Split cue
+              <small>Headphones: cue (PFL) in the left ear, master in the right, both mono.</small>
+            </span>
+          </label>
+          <label className="prefs-row slider-row">
+            <span>
+              Master balance <small>{balance === 0 ? 'center' : balance < 0 ? `L ${Math.round(-balance * 100)}%` : `R ${Math.round(balance * 100)}%`}</small>
+            </span>
+            <input
+              type="range"
+              min={-1}
+              max={1}
+              step={0.01}
+              value={balance}
+              onChange={(e) => bus.set(MASTER, MasterKeys.balance, Number(e.target.value))}
+              onDoubleClick={() => bus.set(MASTER, MasterKeys.balance, 0)}
+            />
+          </label>
+          <label className="prefs-row slider-row">
+            <span>
+              Audio latency
+              <small>
+                {latency
+                  ? `now ${(latency.base + latency.output).toFixed(1)} ms (graph ${latency.base.toFixed(1)} + device ${latency.output.toFixed(1)}) at ${latency.sampleRate / 1000} kHz`
+                  : 'starts with audio'}
+                . Lower is tighter but can crackle on slow machines; applies after restart.
+              </small>
+            </span>
+            <select
+              value={latencyPref}
+              onChange={(e) => {
+                setLatencyPref(e.target.value);
+                void window.dj.settingsSet('audioLatency', e.target.value);
+              }}
+            >
+              <option value="interactive">Lowest (interactive)</option>
+              <option value="balanced">Balanced</option>
+              <option value="playback">Safe (playback)</option>
+            </select>
+          </label>
+        </div>
     </>
   );
 

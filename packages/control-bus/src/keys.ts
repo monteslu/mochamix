@@ -403,6 +403,10 @@ export const MasterKeys = {
   headMix: 'headMix', // -1 (main) .. 1 (pfl)
   headVolume: 'headVolume', // Mixxx alias of headGain (controllers use both names)
   headSplit: 'headSplit',
+  // Output delay compensation in ms (Mixxx [Master],delay / headDelay / boothDelay).
+  delay: 'delay',
+  headDelay: 'headDelay',
+  boothDelay: 'boothDelay',
   balance: 'balance',
   vuMeter: 'vu_meter',
   peakIndicator: 'peak_indicator',

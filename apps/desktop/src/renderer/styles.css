@@ -2522,3 +2522,34 @@ input[type='range'].vfader::-webkit-slider-thumb {
   padding: 0 4px;
   color: var(--text);
 }
+
+/* ── sound hardware extras ── */
+.bus-delay {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.bus-delay input {
+  width: 56px;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+.audio-extra {
+  margin-top: 16px;
+  border-top: 1px solid var(--edge);
+  padding-top: 10px;
+}
+.slider-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.slider-row input[type='range'] {
+  width: 200px;
+}

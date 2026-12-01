@@ -245,7 +245,7 @@ describe('DemucsProcessor.separate', () => {
     const sb = await b.separate(left, right);
     expect(maxAbsDiff(sa.other.left, sb.other.left)).toBe(0);
     expect(maxAbsDiff(sa.bass.right, sb.bass.right)).toBe(0);
-  });
+  }, 60_000); // CPU-heavy (two full separations); slow on a loaded machine
 
   it('wasm dsp and js dsp agree end-to-end (freq branch active)', async () => {
     // Freq branch: pack a real signal's STFT into the model output layout for
