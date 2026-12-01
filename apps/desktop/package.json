@@ -23,7 +23,8 @@
     "preview:web": "npm run build:web && vite preview --config vite.browser.config.ts",
     "e2e": "playwright test",
     "e2e:electron": "npm run build && playwright test -c playwright.electron.config.ts",
-    "pack:publish": "npm run build && node scripts/make-publish-package.mjs"
+    "pack:publish": "npm run build && node scripts/make-publish-package.mjs",
+    "dist": "npm run pack:publish && node scripts/make-installers.mjs"
   },
   "dependencies": {
     "@dj/audio-engine": "*",
@@ -31,8 +32,8 @@
     "@dj/control-bus": "*",
     "@dj/controller-host": "*",
     "@dj/db": "*",
-    "@dj/interop": "*",
     "@dj/dsp-wasm": "*",
+    "@dj/interop": "*",
     "@dj/output-bus": "*",
     "@dj/stem-mp4": "*",
     "@dj/stems": "*",
@@ -52,6 +53,7 @@
     "@vitejs/plugin-react": "^6.0.3",
     "@webgpu/types": "^0.1.52",
     "electron": "^42.5.0",
+    "electron-builder": "^26.18.0",
     "pngjs": "^7.0.0",
     "vite": "^8.1.0"
   }
