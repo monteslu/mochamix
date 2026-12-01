@@ -14,7 +14,9 @@ import {
   MidiRouter,
   parseMidiMapping,
   runMappingScript,
+  isLearnable,
   type MidiMapping,
+  type LearnedMessage,
 } from '@dj/controller-host';
 import type { ControlBus } from '@dj/control-bus';
 import { GENERIC_MIDI_XML, GENERIC_MIDI_JS } from './mappings/generic-midi.js';
@@ -416,6 +418,47 @@ export class ControllerService {
     return this.scriptGlobalCache;
   }
 
+
+  /**
+   * MIDI learn: resolve with the first learnable message (note-on / CC) from ANY input,
+   * collecting ~600 ms of follow-up messages on that control so a knob can be told from
+   * a CC button. Rejects after `timeoutMs`.
+   */
+  async learnNext(timeoutMs = 10000): Promise<{ device: string; messages: LearnedMessage[] }> {
+    await this.init();
+    const inputs = [...(this.access?.inputs.values() ?? [])];
+    if (!inputs.length) throw new Error('No MIDI controller connected');
+    return new Promise((resolve, reject) => {
+      let first: { device: string; status: number; midino: number } | null = null;
+      const msgs: LearnedMessage[] = [];
+      const listeners: Array<[MIDIInput, (e: Event) => void]> = [];
+      const done = (err?: Error) => {
+        clearTimeout(timer);
+        for (const [inp, l] of listeners) inp.removeEventListener('midimessage', l);
+        if (err) reject(err);
+        else resolve({ device: first!.device, messages: msgs });
+      };
+      const timer = setTimeout(() => done(first ? undefined : new Error('No MIDI message received')), timeoutMs);
+      for (const input of inputs) {
+        const l = (e: Event) => {
+          const d = (e as MIDIMessageEvent).data;
+          if (!d || d.length < 3) return;
+          const [status, midino, value] = [d[0]!, d[1]!, d[2]!];
+          if (!first) {
+            if (!isLearnable(status, value)) return;
+            first = { device: input.name ?? 'MIDI', status, midino };
+            msgs.push({ status, midino, value });
+            clearTimeout(timer);
+            setTimeout(() => done(), 600);
+          } else if (status === first.status && midino === first.midino) {
+            msgs.push({ status, midino, value });
+          }
+        };
+        input.addEventListener('midimessage', l);
+        listeners.push([input, l]);
+      }
+    });
+  }
 
   private findInput(name: string): MIDIInput | null {
     return matchPort([...(this.access?.inputs.values() ?? [])], name);

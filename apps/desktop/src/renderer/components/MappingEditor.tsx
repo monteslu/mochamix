@@ -9,10 +9,29 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { parseMidiMapping, serializeMapping, type MidiMapping } from '@dj/controller-host';
+import {
+  parseMidiMapping,
+  serializeMapping,
+  applyLearned,
+  learnedKind,
+  emptyMapping,
+  type MidiMapping,
+} from '@dj/controller-host';
+import { useDj } from '../dj-context.js';
 
 // Common control groups + keys to suggest in the editor (not exhaustive — free text too).
-const GROUPS = ['[Channel1]', '[Channel2]', '[Master]', '[Playlist]', '[Library]'];
+const GROUPS = [
+  '[Channel1]',
+  '[Channel2]',
+  '[Master]',
+  '[Playlist]',
+  '[Library]',
+  '[QuickEffectRack1_[Channel1]]',
+  '[QuickEffectRack1_[Channel2]]',
+  '[EffectRack1_EffectUnit1]',
+  '[EffectRack1_EffectUnit2]',
+  '[Microphone]',
+];
 const COMMON_KEYS = [
   'play',
   'cue_default',
@@ -29,6 +48,20 @@ const COMMON_KEYS = [
   'reloop_toggle',
   'jog',
   'wheel',
+  'crossfader',
+  'filterLow',
+  'filterMid',
+  'filterHigh',
+  'super1',
+  'beatloop_activate',
+  'beatlooproll_activate',
+  'beatjump_forward',
+  'beatjump_backward',
+  'slip_enabled',
+  'bpm_tap',
+  'LoadSelectedTrack',
+  'MoveVertical',
+  ...Array.from({ length: 8 }, (_, i) => `hotcue_${i + 1}_activate`).slice(1),
 ];
 
 function hex(n: number): string {
@@ -40,10 +73,44 @@ export function MappingEditor(): React.JSX.Element {
   const [userMaps, setUserMaps] = useState<Array<{ file: string; name: string }>>([]);
   const [editing, setEditing] = useState<{ file: string; mapping: MidiMapping } | null>(null);
   const [status, setStatus] = useState('');
+  const { controllers } = useDj();
+  const [learnTarget, setLearnTarget] = useState({ group: '[Channel1]', key: 'play' });
+  const [learning, setLearning] = useState(false);
+
+  // MIDI learn: press/move a control on the hardware → bind it to the chosen target.
+  const learn = useCallback(async () => {
+    if (!editing) return;
+    setLearning(true);
+    setStatus(`Waiting: press or move the control for ${learnTarget.group} ${learnTarget.key}…`);
+    try {
+      const { device, messages } = await controllers.learnNext();
+      const kind = learnedKind(messages);
+      const first = messages[0]!;
+      const mapping = applyLearned(editing.mapping, first, learnTarget, kind);
+      setEditing({ ...editing, mapping });
+      setStatus(
+        `Learned ${kind} ${hex(first.status)} ${hex(first.midino)} on "${device}" → ${learnTarget.group} ${learnTarget.key}. Save to keep it.`,
+      );
+    } catch (e) {
+      setStatus(String(e instanceof Error ? e.message : e));
+    } finally {
+      setLearning(false);
+    }
+  }, [controllers, editing, learnTarget]);
+
 
   const refreshUser = useCallback(async () => {
     setUserMaps(await window.dj.userControllersList());
   }, []);
+
+  const newFromScratch = useCallback(async () => {
+    const file = `learned-${Date.now()}.custom.midi.xml`;
+    const mapping = emptyMapping('My controller (learned)');
+    await window.dj.userControllersSave(file, serializeMapping(mapping));
+    await refreshUser();
+    setEditing({ file, mapping });
+    setStatus('New empty mapping: pick a control below and press Learn, one at a time.');
+  }, [refreshUser]);
 
   useEffect(() => {
     void (async () => {
@@ -130,6 +197,9 @@ export function MappingEditor(): React.JSX.Element {
             </>
           )}
 
+          <h4>Learn a mapping</h4>
+          <button onClick={() => void newFromScratch()}>＋ New mapping from scratch (MIDI learn)</button>
+
           <h4>Clone a mapping</h4>
           <select
             className="mapping-clone-select"
@@ -168,6 +238,23 @@ export function MappingEditor(): React.JSX.Element {
                 Close
               </button>
             </span>
+          </div>
+          <div className="mapping-learn">
+            <input
+              list="mapping-groups"
+              value={learnTarget.group}
+              onChange={(e) => setLearnTarget((t) => ({ ...t, group: e.target.value }))}
+              title="Control group"
+            />
+            <input
+              list="mapping-keys"
+              value={learnTarget.key}
+              onChange={(e) => setLearnTarget((t) => ({ ...t, key: e.target.value }))}
+              title="Control key"
+            />
+            <button disabled={learning} onClick={() => void learn()} title="Then press or move the control on your controller">
+              {learning ? 'listening…' : '🎹 Learn'}
+            </button>
           </div>
           <div className="mapping-table-wrap">
             <table className="mapping-table">

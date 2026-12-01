@@ -2717,3 +2717,13 @@ input[type='range'].vfader::-webkit-slider-thumb {
   justify-content: space-around;
   margin-top: 2px;
 }
+.mapping-learn {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 6px 0;
+}
+.mapping-learn input {
+  flex: 1;
+  min-width: 0;
+}

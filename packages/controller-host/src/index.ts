@@ -37,3 +37,4 @@ export {
   type MidiGlobal,
   type RunMappingResult,
 } from './script-runtime.js';
+export { isLearnable, learnedKind, applyLearned, emptyMapping, type LearnedMessage } from './midi-learn.js';
