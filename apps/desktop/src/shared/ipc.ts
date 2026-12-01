@@ -225,6 +225,12 @@ export interface DjApi {
   ) => Promise<string | null>;
   /** Replace a library track's ORIGINAL audio file (tag write-back), atomically. */
   libraryWriteTrackFile: (id: number, bytes: ArrayBuffer) => Promise<boolean>;
+  // library hygiene
+  libraryMissing: () => Promise<Array<{ id: number; location: string; filename: string; artist: string | null; title: string | null }>>;
+  /** Pick a folder; missing tracks whose file name is found under it are relinked. */
+  libraryRelinkFolder: () => Promise<{ relinked: number; stillMissing: number } | null>;
+  /** Groups of likely-duplicate track ids. */
+  libraryDuplicates: () => Promise<number[][]>;
   /** Edit user metadata (title/artist/…/comment/rating/color/key). */
   libraryUpdateTrack: (id: number, patch: TrackMetadataPatch) => Promise<void>;
   /** Save generated .stem.mp4 bytes next to the track + link it. Returns the path. */

@@ -78,7 +78,31 @@ type SortCol =
 type View =
   | { kind: 'all' }
   | { kind: 'playlist' | 'crate' | 'history'; id: number }
-  | { kind: 'drive'; root: string };
+  | { kind: 'drive'; root: string }
+  | { kind: 'missing' | 'duplicates' };
+
+/** Defaults for rows built from partial data (missing-file view). */
+const EMPTY_ROW: LibTrack = {
+  id: 0,
+  location: '',
+  filename: '',
+  artist: null,
+  title: null,
+  album: null,
+  genre: null,
+  year: null,
+  duration: null,
+  bitrate: null,
+  bpm: 0,
+  firstBeatFrame: -1,
+  key: null,
+  rating: 0,
+  dateAdded: null,
+  timesPlayed: 0,
+  filetype: null,
+  stemPath: null,
+  stemsGeneratedAt: 0,
+};
 
 // Demo rows for visual development (?demo) — no DB/IPC needed.
 const DEMO_TRACKS: LibTrack[] = (
@@ -209,10 +233,25 @@ export function Library(): React.JSX.Element {
     }
     try {
       let rows: LibTrack[];
-      if (view.kind === 'drive') {
+      if (view.kind === 'missing') {
+        const miss = await window.dj.libraryMissing();
+        rows = miss.map((m) => ({
+          ...EMPTY_ROW,
+          id: m.id,
+          location: m.location,
+          filename: m.filename,
+          artist: m.artist,
+          title: m.title ?? m.filename,
+        }));
+      } else if (view.kind === 'duplicates') {
+        const groups = await window.dj.libraryDuplicates();
+        const all = await window.dj.libraryQuery({ limit: 100000 });
+        const byId = new Map(all.map((t) => [t.id, t]));
+        rows = groups.flatMap((g) => g.map((id) => byId.get(id)).filter((t): t is LibTrack => !!t));
+      } else if (view.kind === 'drive') {
         const q = `lo:"${view.root}" ${search}`.trim();
         rows = await window.dj.libraryQuery({ search: q, sortColumn: sortCol, sortDesc, limit: 2000 });
-      } else if (view.kind !== 'all') {
+      } else if (view.kind === 'playlist' || view.kind === 'crate' || view.kind === 'history') {
         // playlist / history (ordered) or crate view; the text search filters client-side
         rows =
           view.kind === 'crate'
@@ -532,6 +571,21 @@ export function Library(): React.JSX.Element {
     await loadPlaylists();
   }, [activePlaylist, playlists, loadPlaylists, prompt]);
 
+  // --- Batch stems: queue every track of a list that has no stems yet -------------
+  const batchStems = useCallback(
+    async (rows: LibTrack[]) => {
+      const todo = rows.filter((t) => !t.stemPath);
+      if (!todo.length) {
+        setDbNote('every track here already has stems');
+        return;
+      }
+      if (!started) await start();
+      for (const t of todo) stemQueue.enqueue(t.id);
+      setDbNote(`queued stems for ${todo.length} track${todo.length === 1 ? '' : 's'} (runs in the background, gently while a deck plays)`);
+    },
+    [started, start, stemQueue],
+  );
+
   // --- Crates -----------------------------------------------------------------
   const createCrateWith = useCallback(
     async (trackId?: number) => {
@@ -775,6 +829,7 @@ export function Library(): React.JSX.Element {
                         void refresh();
                       }),
                   },
+                  { label: `Generate stems for every track in ${what === 'the library' ? 'this view' : what}`, icon: '🎚', onClick: () => void batchStems(tracks) },
                   { separator: true },
                   { label: `Export ${what} as rekordbox XML…`, icon: '⇡', onClick: exp('rekordbox-xml') },
                   { label: `Export ${what} as Traktor NML…`, icon: '⇡', onClick: exp('traktor-nml') },
@@ -822,6 +877,40 @@ export function Library(): React.JSX.Element {
           >
             <span className="pl-icon">♫</span> All Tracks
           </button>
+          {!IS_WEB && (
+            <>
+              <button
+                className={`pl-item${view.kind === 'missing' ? ' active' : ''}`}
+                onClick={() => setView({ kind: 'missing' })}
+                title="Tracks whose file moved or was deleted (cues and grids are kept)"
+              >
+                <span className="pl-icon">⚠</span> Missing
+              </button>
+              <button
+                className={`pl-item${view.kind === 'duplicates' ? ' active' : ''}`}
+                onClick={() => setView({ kind: 'duplicates' })}
+                title="Same artist + title (or same file name) in more than one place"
+              >
+                <span className="pl-icon">⧉</span> Duplicates
+              </button>
+              {view.kind === 'missing' && (
+                <div className="pl-actions">
+                  <button
+                    onClick={() =>
+                      void window.dj.libraryRelinkFolder().then((r) => {
+                        if (!r) return;
+                        setDbNote(`relinked ${r.relinked}, still missing ${r.stillMissing}`);
+                        void refresh();
+                      })
+                    }
+                    title="Pick the folder the files moved to; tracks are matched by file name"
+                  >
+                    ⌕ find moved files…
+                  </button>
+                </div>
+              )}
+            </>
+          )}
           <div className="pl-heading">
             <span>Playlists</span>
             <button className="pl-add" title="New playlist" onClick={() => void createPlaylistWith()}>
@@ -836,6 +925,20 @@ export function Library(): React.JSX.Element {
                 focusArea > 0.5 && Math.round(plIndex) === pi + 1 ? ' cursor' : ''
               }`}
               onClick={() => setActivePlaylist(p.id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setCtxMenu({
+                  x: e.clientX,
+                  y: e.clientY,
+                  items: [
+                    {
+                      label: 'Generate stems for all tracks',
+                      icon: '🎚',
+                      onClick: () => void window.dj.libraryPlaylistTracks(p.id).then(batchStems),
+                    },
+                  ],
+                });
+              }}
               onDragOver={(e) => {
                 if (e.dataTransfer.types.includes('application/x-dj-track-id')) e.preventDefault();
               }}
@@ -918,6 +1021,12 @@ export function Library(): React.JSX.Element {
                       x: e.clientX,
                       y: e.clientY,
                       items: [
+                        {
+                          label: 'Generate stems for all tracks',
+                          icon: '🎚',
+                          onClick: () => void window.dj.libraryCrateTracks(c.id).then(batchStems),
+                        },
+                        { separator: true },
                         { label: 'Rename…', icon: '✎', onClick: () => void renameCrate(c.id) },
                         { label: 'Delete', icon: '🗑', onClick: () => void deleteCrate(c.id) },
                       ],

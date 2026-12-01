@@ -578,6 +578,42 @@ ipcMain.handle('library:writeTrackFile', async (_e, id: number, bytes: ArrayBuff
   renameSync(tmp, track.location);
   return true;
 });
+ipcMain.handle('library:missing', () => getLibrary().db.listMissing());
+ipcMain.handle('library:duplicates', () => getLibrary().db.findDuplicates());
+ipcMain.handle('library:relinkFolder', async () => {
+  const r = await dialog.showOpenDialog({ title: 'Find moved tracks in…', properties: ['openDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const db = getLibrary().db;
+  const missing = db.listMissing();
+  const want = new Map<string, number[]>();
+  for (const m of missing) {
+    const k = m.filename.toLowerCase();
+    if (!want.has(k)) want.set(k, []);
+    want.get(k)!.push(m.id);
+  }
+  let relinked = 0;
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    if (depth > 12 || !want.size) return;
+    let entries: import('node:fs').Dirent[] = [];
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) await walk(p, depth + 1);
+      else {
+        const ids = want.get(e.name.toLowerCase());
+        const id = ids?.shift();
+        if (id != null && db.relocateTrack(id, p)) relinked++;
+        if (ids && !ids.length) want.delete(e.name.toLowerCase());
+      }
+    }
+  };
+  await walk(r.filePaths[0], 0);
+  return { relinked, stillMissing: missing.length - relinked };
+});
 ipcMain.handle('library:importFile', async (_e, sampleRate: number) => {
   const r = await dialog.showOpenDialog({
     title: 'Import a DJ library or playlist',

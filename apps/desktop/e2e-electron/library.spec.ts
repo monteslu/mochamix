@@ -88,3 +88,26 @@ test('cues: hotcues + labels set on a library track survive an app restart', asy
     await second.close();
   }
 });
+
+test('hygiene: a deleted file shows under Missing after sync, cues kept; Duplicates view renders', async () => {
+  const { page, mcp, close, profile } = await launchApp();
+  try {
+    const dir = makeMusicFolder(profile);
+    await mcp('library', { op: 'addFolder', path: dir });
+    await expect.poll(() => page.evaluate(() => window.dj.libraryCount()), { timeout: 30_000 }).toBe(3);
+    const t = await page.evaluate(async () => (await window.dj.libraryQuery({ sortColumn: 'title' }))[0]!);
+    await page.evaluate((id) => window.dj.librarySetCues(id, [{ type: 1, position: 4800, length: 0, hotcue: 0, label: 'keep me', color: null }]), t.id);
+    const { rmSync } = await import('node:fs');
+    rmSync(t.location);
+    await page.evaluate(() => window.dj.librarySync());
+    const missing = await page.evaluate(() => window.dj.libraryMissing());
+    expect(missing.map((m) => m.id)).toEqual([t.id]);
+    expect((await page.evaluate((id) => window.dj.libraryGetCues(id), t.id))[0]?.label).toBe('keep me');
+    await page.locator('.pl-item', { hasText: 'Missing' }).click();
+    await expect(page.locator('.library-table tbody tr')).toHaveCount(1);
+    await page.locator('.pl-item', { hasText: 'Duplicates' }).click();
+    await expect(page.locator('.library-table tbody tr')).toHaveCount(0);
+  } finally {
+    await close();
+  }
+});

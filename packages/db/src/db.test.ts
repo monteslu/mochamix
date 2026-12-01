@@ -392,3 +392,37 @@ describe('search: location / directory (drive views)', () => {
     expect(db.countTracks('lo:"/media/dj/STICK"')).toBe(1);
   });
 });
+
+describe('LibraryDb: missing files, relink, duplicates', () => {
+  it('a swept track shows as missing; relocating keeps its id, cues and playlists', () => {
+    const db = new LibraryDb(':memory:');
+    const id = db.upsertTrack({ location: '/old/Music/song.mp3', title: 'Song', artist: 'A' } as never);
+    db.setCues(id, [{ type: 1, position: 100, length: 0, hotcue: 0, label: 'x', color: null }]);
+    const pl = db.createPlaylist('Set');
+    db.addToPlaylist(pl, id);
+    db.sweepMissingUnder('/old/Music', new Set());
+    expect(db.listMissing().map((m) => m.id)).toEqual([id]);
+    expect(db.relocateTrack(id, '/new/Music/song.mp3')).toBe(true);
+    expect(db.listMissing()).toEqual([]);
+    const t = db.getTrack(id)!;
+    expect(t.location).toBe('/new/Music/song.mp3');
+    expect(t.filename).toBe('song.mp3');
+    expect(db.getCues(id)).toHaveLength(1);
+    expect(db.playlistTracks(pl).map((x) => x.id)).toEqual([id]);
+  });
+
+  it('refuses to relocate onto a path another live track owns', () => {
+    const db = new LibraryDb(':memory:');
+    const a = db.upsertTrack({ location: '/m/a.mp3', title: 'a' } as never);
+    db.upsertTrack({ location: '/m/b.mp3', title: 'b' } as never);
+    expect(db.relocateTrack(a, '/m/b.mp3')).toBe(false);
+  });
+
+  it('groups duplicates by artist+title (case/space-insensitive)', () => {
+    const db = new LibraryDb(':memory:');
+    const x = db.upsertTrack({ location: '/m/1.mp3', title: 'Blue Monday', artist: 'New Order' } as never);
+    const y = db.upsertTrack({ location: '/m/2.flac', title: 'blue  monday', artist: 'NEW ORDER ' } as never);
+    db.upsertTrack({ location: '/m/3.mp3', title: 'Other', artist: 'New Order' } as never);
+    expect(db.findDuplicates()).toEqual([[x, y]]);
+  });
+});

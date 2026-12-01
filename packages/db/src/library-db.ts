@@ -582,6 +582,61 @@ export class LibraryDb {
       .all() as Array<{ id: number; name: string; count: number }>;
   }
 
+  // --- Library hygiene: missing files, relink, duplicates ---------------------
+
+  /** Tracks whose file is gone (swept by a rescan), with their cues/grids still stored. */
+  listMissing(): Array<{ id: number; location: string; filename: string; artist: string | null; title: string | null }> {
+    return this.db
+      .prepare(
+        `SELECT l.id, t.location, t.filename, l.artist, l.title
+         FROM library l JOIN track_locations t ON l.location = t.id
+         WHERE l.mixxx_deleted = 0 AND t.fs_deleted = 1 ORDER BY t.filename`,
+      )
+      .all() as Array<{ id: number; location: string; filename: string; artist: string | null; title: string | null }>;
+  }
+
+  /**
+   * Point a track at a new file location (moved/renamed). Keeps the track id, so its cues,
+   * grid, ratings, playlists and history follow. Fails if another track owns `newPath`.
+   */
+  relocateTrack(id: number, newPath: string): boolean {
+    const row = this.db.prepare('SELECT location FROM library WHERE id = ?').get(id) as { location: number } | undefined;
+    if (!row) return false;
+    const taken = this.db.prepare('SELECT id FROM track_locations WHERE location = ?').get(newPath) as { id: number } | undefined;
+    if (taken && taken.id !== row.location) {
+      const owner = this.db.prepare('SELECT id FROM library WHERE location = ? AND mixxx_deleted = 0').get(taken.id);
+      if (owner) return false;
+      this.db.prepare('DELETE FROM track_locations WHERE id = ?').run(taken.id);
+    }
+    const filename = newPath.replace(/^.*[\\/]/, '');
+    const directory = newPath.slice(0, newPath.length - filename.length).replace(/[\\/]$/, '');
+    this.db
+      .prepare('UPDATE track_locations SET location = ?, filename = ?, directory = ?, fs_deleted = 0 WHERE id = ?')
+      .run(newPath, filename, directory, row.location);
+    return true;
+  }
+
+  /**
+   * Likely duplicates: same artist + title (case/space-insensitive), or same file name, among
+   * present tracks. Returns groups of 2+ track ids, largest groups first.
+   */
+  findDuplicates(): number[][] {
+    const rows = this.db
+      .prepare(
+        `SELECT l.id, lower(trim(COALESCE(l.artist,''))) AS a, lower(trim(COALESCE(l.title,''))) AS t, lower(tl.filename) AS f
+         FROM library l JOIN track_locations tl ON l.location = tl.id
+         WHERE l.mixxx_deleted = 0 AND tl.fs_deleted = 0`,
+      )
+      .all() as Array<{ id: number; a: string; t: string; f: string }>;
+    const groups = new Map<string, number[]>();
+    for (const r of rows) {
+      const key = r.t ? `at:${r.a.replace(/\s+/g, ' ')}|${r.t.replace(/\s+/g, ' ')}` : `f:${r.f}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(r.id);
+    }
+    return [...groups.values()].filter((g) => g.length > 1).sort((x, y) => y.length - x.length);
+  }
+
   // --- Track metadata edits -------------------------------------------------
 
   /** Update user-editable metadata. Only provided fields change. */
