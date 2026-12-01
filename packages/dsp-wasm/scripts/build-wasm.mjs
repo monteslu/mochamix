@@ -67,6 +67,18 @@ const modules = [
     growMemory: false,
   },
   {
+    name: 'dvs',
+    src: 'dvs.c',
+    // xwax's timecoder (as patched in Mixxx): DVS timecode decoding in the worklet.
+    extraSrc: ['xwax/timecoder.c', 'xwax/lut.c', 'xwax/pitch_kalman.c'],
+    includeDirs: ['xwax'],
+    // release build like Mixxx's (no debug asserts in the lookup-table build)
+    defines: ['NDEBUG'],
+    exports: ['_dvs_input', '_dvs_init', '_dvs_stop', '_dvs_submit', '_dvs_pitch', '_dvs_position_ms', '_malloc', '_free'],
+    // lookup tables are allocated per timecode on first use (~3 MB each)
+    growMemory: true,
+  },
+  {
     name: 'qmanalysis',
     src: 'qmanalysis.cpp',
     // Mixxx's REAL analysis (Queen Mary DSP): GetKeyMode (key) + DetectionFunction/

@@ -32,6 +32,10 @@ export interface DeckControlIndices {
   reverse: number;
   reverseRoll: number;
   scratchRate: number;
+  vcEnabled?: number;
+  vcMode?: number;
+  vcStatus?: number;
+  vcRate?: number;
   quantize: number;
   platterReleaseMode: number;
   keylock: number;
@@ -122,6 +126,14 @@ export interface SeekMessage {
   frame: number;
 }
 
+/** Vinyl control setup for a deck: the timecode and record speed (1 = 33, 1.35 = 45). */
+export interface DvsConfigMessage {
+  type: 'dvsConfig';
+  deck: number;
+  timecode: string;
+  speed: number;
+}
+
 /** Move a deck by `delta` frames from wherever it is when the message lands (phase trims). */
 export interface SeekByMessage {
   type: 'seekBy';
@@ -152,6 +164,7 @@ export type EngineMessage =
   | EjectMessage
   | SeekMessage
   | SeekByMessage
+  | DvsConfigMessage
   | SetLoopMessage
   | LoopEnableMessage;
 

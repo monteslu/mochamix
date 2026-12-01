@@ -248,6 +248,14 @@ export const DeckKeys = {
   // negative for reverse) regardless of play state  vinyl under the hand.
   scratching: 'scratch2_enable',
   scratchRate: 'scratch2',
+  // Vinyl control (DVS), Mixxx names
+  vinylcontrolEnabled: 'vinylcontrol_enabled',
+  /** 0 absolute (position follows the record), 1 relative (speed only), 2 constant */
+  vinylcontrolMode: 'vinylcontrol_mode',
+  /** 0 disabled, 1 OK, 2 warning (moving, no position fix), 3 error (no timecode) */
+  vinylcontrolStatus: 'vinylcontrol_status',
+  /** the decoded platter speed ratio (signed) */
+  vinylcontrolRate: 'vinylcontrol_rate',
   bpm: 'bpm', // effective BPM at current rate
   fileBpm: 'file_bpm', // analyzed/original BPM (used by sync + smart fader)
   firstBeatFrame: 'beat_first_frame', // grid phase: frame of the first beat (-1 = unknown)

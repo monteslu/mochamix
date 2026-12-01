@@ -14,6 +14,7 @@ import { BroadcastService } from './broadcast-service.js';
 import { MidiClock } from './midi-clock.js';
 import { LightingMidi } from './lighting-midi.js';
 import { LinkService } from './link-service.js';
+import { VinylService } from './vinyl-service.js';
 import { applyAutoCues } from './auto-cues.js';
 import { applyLatencyPreference, restoreRouting, restoreInputs } from './audio-routing.js';
 import {
@@ -64,6 +65,7 @@ export interface DjRuntime {
   setMidiClockOutput: (name: string) => void;
   setLightingOutput: (name: string) => void;
   link: LinkService;
+  vinyl: VinylService;
   /** True once the AudioContext has been started (needs a user gesture). */
   started: boolean;
   start: () => Promise<void>;
@@ -89,6 +91,7 @@ function buildRuntime(): {
   setMidiClockOutput: (name: string) => void;
   setLightingOutput: (name: string) => void;
   link: LinkService;
+  vinyl: VinylService;
 } {
   // Persist `persist:true` controls (keylock, smart fader, crossfader curve, etc.)
   // to localStorage so they survive restarts.
@@ -225,11 +228,13 @@ function buildRuntime(): {
   };
   void window.dj?.settingsGet?.('lightingOut').then((v) => v && setLightingOutput(v));
   const link = new LinkService(bus, engine, NUM_DECKS);
+  const vinyl = new VinylService(engine, NUM_DECKS);
   const runtime = {
     broadcast,
     setMidiClockOutput,
     setLightingOutput,
     link,
+    vinyl,
     autodj,
     keyboard,
     bus,
@@ -275,6 +280,7 @@ export function DjProvider({ children }: { children: ReactNode }): React.JSX.Ele
     await runtime.engine.start();
     void restoreRouting(runtime.engine);
     void restoreInputs(runtime.engine);
+    void runtime.vinyl.applyAll();
     setStarted(true);
     // Once the AudioContext exists we can decode, so kick off background analysis
     // of any songs the library hasn't processed yet (app-load / reload catch-up).
@@ -362,6 +368,7 @@ export function DjProvider({ children }: { children: ReactNode }): React.JSX.Ele
         setMidiClockOutput: runtime.setMidiClockOutput,
         setLightingOutput: runtime.setLightingOutput,
         link: runtime.link,
+        vinyl: runtime.vinyl,
         started,
         start,
       }}

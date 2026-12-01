@@ -35,6 +35,8 @@ export function Deck({ deckIndex, side = 'left', compact = false, slim = false }
   const [sync, setSync] = useControl(grp, DeckKeys.syncEnabled);
   const [quantize, setQuantize] = useControl(grp, DeckKeys.quantize);
   const [slip, setSlip] = useControl(grp, DeckKeys.slipEnabled);
+  const [vinylOn, setVinylOn] = useControl(grp, DeckKeys.vinylcontrolEnabled);
+  const vinylStatus = useControlValue(grp, DeckKeys.vinylcontrolStatus);
   const variableTempo = useControlValue(grp, DeckKeys.variableTempo);
   const [reverse, setReverse] = useControl(grp, DeckKeys.reverse);
   const [censor, setCensor] = useState(false);
@@ -312,6 +314,14 @@ export function Deck({ deckIndex, side = 'left', compact = false, slim = false }
         </button>
         <button className="tiny bend" onPointerDown={() => startBend(1)} title="pitch bend up">
           ›
+        </button>
+        <button
+          className={`tiny vinyl-btn ${vinylOn > 0.5 ? 'active' : ''}`}
+          data-status={vinylOn > 0.5 ? Math.round(vinylStatus) : 0}
+          onClick={() => setVinylOn(vinylOn > 0.5 ? 0 : 1)}
+          title="Vinyl control (DVS): play this deck from a timecode record or CD (set up in Preferences > Vinyl Control). Green = locked, amber = moving without a position fix, red = no timecode."
+        >
+          VINYL
         </button>
         <button
           className={`tiny ${slip > 0.5 ? 'active' : ''}`}

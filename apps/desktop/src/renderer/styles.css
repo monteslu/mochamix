@@ -2857,3 +2857,29 @@ input[type='range'].vfader::-webkit-slider-thumb {
 .link-btn .link-beats i.lit:first-child {
   background: #ff5a5a;
 }
+
+/* ── vinyl control ── */
+.vinyl-btn.active[data-status='1'] {
+  border-color: #3ddc84;
+  color: #3ddc84;
+}
+.vinyl-btn.active[data-status='2'] {
+  border-color: #ffb020;
+  color: #ffb020;
+}
+.vinyl-btn.active[data-status='3'] {
+  border-color: #ff5a5a;
+  color: #ff5a5a;
+}
+.vinyl-deck {
+  margin: 8px 0;
+}
+.vinyl-deck {
+  border: 1px solid color-mix(in srgb, var(--text) 15%, transparent);
+  border-radius: 8px;
+  padding: 6px 12px 10px;
+}
+.vinyl-deck legend {
+  padding: 0 6px;
+  font-weight: 600;
+}

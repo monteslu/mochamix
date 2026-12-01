@@ -124,6 +124,61 @@ export class Engine {
     return pos + (heard - stamp) * speed;
   }
 
+  private vinylIn: Array<{ node: AudioNode; stream?: MediaStream } | null> = [];
+
+  /** Vinyl control setup for deck `d`: timecode (Mixxx name) and record speed (1 = 33, 1.35 = 45). */
+  setVinylConfig(d: number, timecode: string, speed: number): void {
+    this.node?.port.postMessage({ type: 'dvsConfig', deck: d, timecode, speed } satisfies EngineMessage);
+  }
+
+  /** Feed deck `d`'s vinyl-control input from any stereo node (null disconnects). */
+  setVinylInputNode(d: number, node: AudioNode | null): void {
+    const cur = this.vinylIn[d];
+    if (cur) {
+      try {
+        cur.node.disconnect();
+      } catch {
+        /* already gone */
+      }
+      for (const t of cur.stream?.getTracks() ?? []) t.stop();
+      this.vinylIn[d] = null;
+    }
+    if (node && this.node) {
+      node.connect(this.node, 0, d);
+      this.vinylIn[d] = { node };
+    }
+  }
+
+  /**
+   * Feed deck `d`'s vinyl control from an audio interface's channel pair (0 = 1/2,
+   * 2 = 3/4, ...), raw: no echo cancellation / noise suppression / AGC, which would
+   * destroy the timecode.
+   */
+  async setVinylInputDevice(d: number, deviceId: string | null, firstChannel = 0): Promise<void> {
+    const ctx = this.ctx;
+    if (!deviceId || !ctx) {
+      this.setVinylInputNode(d, null);
+      return;
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        deviceId: { exact: deviceId },
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        channelCount: { ideal: firstChannel + 2 },
+      },
+    });
+    const src = ctx.createMediaStreamSource(stream);
+    const split = ctx.createChannelSplitter(Math.max(2, src.channelCount));
+    const merge = ctx.createChannelMerger(2);
+    src.connect(split);
+    split.connect(merge, Math.min(firstChannel, src.channelCount - 1), 0);
+    split.connect(merge, Math.min(firstChannel + 1, src.channelCount - 1), 1);
+    this.setVinylInputNode(d, merge);
+    this.vinylIn[d]!.stream = stream;
+  }
+
   /** Shift a deck by `delta` frames from wherever it is when the engine gets it. */
   seekBy(d: number, delta: number): void {
     this.node?.port.postMessage({ type: 'seekBy', deck: d, delta } satisfies EngineMessage);
@@ -180,7 +235,9 @@ export class Engine {
 
     // The engine node has one output per deck (each is stereo).
     const node = new AudioWorkletNode(ctx, 'dj-engine', {
-      numberOfInputs: 0,
+      // one stereo input per deck: its vinyl-control (DVS) timecode signal; unconnected
+      // inputs cost nothing
+      numberOfInputs: this.numDecks,
       // two stereo outputs per deck: the mix, and the Stem FX send
       numberOfOutputs: this.numDecks * 2,
       outputChannelCount: new Array(this.numDecks * 2).fill(2),
@@ -342,6 +399,10 @@ export class Engine {
       reverse: r(DeckKeys.reverse),
       reverseRoll: r(DeckKeys.reverseRoll),
       scratchRate: r(DeckKeys.scratchRate),
+      vcEnabled: r(DeckKeys.vinylcontrolEnabled),
+      vcMode: r(DeckKeys.vinylcontrolMode),
+      vcStatus: r(DeckKeys.vinylcontrolStatus),
+      vcRate: r(DeckKeys.vinylcontrolRate),
       quantize: r(DeckKeys.quantize),
       platterReleaseMode: r(DeckKeys.platterReleaseMode),
       keylock: r(DeckKeys.keylock),

@@ -24,6 +24,7 @@
 import { wrapSab, sabRead, sabWrite, type SabLayout } from '@dj/control-bus';
 import { DeckPlayback } from './deck-playback.js';
 import { calculateSpeed } from './rate.js';
+import { WasmDvs, TIMECODES, type Timecode } from '@dj/dsp-wasm';
 import { VuMeter } from './vu-meter.js';
 import { makeGrid, computeSnapTarget, nearestBeatFrame } from './sync/beatgrid.js';
 import type {
@@ -116,6 +117,12 @@ class EngineProcessor extends AudioWorkletProcessor {
       }
       case 'seek': {
         this.decks[msg.deck]?.playback.seekFrames(msg.frame);
+        break;
+      }
+      case 'dvsConfig': {
+        const tc = (TIMECODES as readonly string[]).includes(msg.timecode) ? (msg.timecode as Timecode) : 'serato_2a';
+        this.dvsConfig[msg.deck] = { timecode: tc, speed: msg.speed };
+        this.dvsReady[msg.deck] = false; // re-init on the next enabled block
         break;
       }
       case 'seekBy': {
@@ -298,7 +305,51 @@ class EngineProcessor extends AudioWorkletProcessor {
     if (idx.positionStamp !== undefined) sabWrite(control, idx.positionStamp, atFrame);
   }
 
-  override process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+  /** Vinyl control: one decoder module for all decks, created on first use. */
+  private dvs: WasmDvs | null = null;
+  private dvsReady: boolean[] = [];
+  private dvsConfig: Array<{ timecode: Timecode; speed: number }> = [];
+
+  /**
+   * Decode deck `d`'s timecode input for this block. Returns the platter speed to play
+   * at (signed), or null when vinyl control is off for the deck. Absolute mode also
+   * follows the record's position (needle drops) when it drifts > 100 ms.
+   */
+  private vinyl(control: SabLayout, idx: DeckControlIndices, slot: DeckSlot, d: number, input: Float32Array[] | undefined, numFrames: number): number | null {
+    if (idx.vcEnabled === undefined || sabRead(control, idx.vcEnabled) <= 0.5) {
+      if (this.dvsReady[d]) {
+        this.dvs?.stop(d);
+        this.dvsReady[d] = false;
+        if (idx.vcStatus !== undefined) sabWrite(control, idx.vcStatus, 0);
+      }
+      return null;
+    }
+    this.dvs ??= new WasmDvs();
+    if (!this.dvsReady[d]) {
+      const c = this.dvsConfig[d] ?? { timecode: 'serato_2a', speed: 1 };
+      this.dvsReady[d] = this.dvs.init(d, c.timecode, c.speed, sampleRate);
+    }
+    if (!input || input.length === 0) {
+      // no signal at all (input disconnected): the record is stopped
+      if (idx.vcStatus !== undefined) sabWrite(control, idx.vcStatus, 3);
+      if (idx.vcRate !== undefined) sabWrite(control, idx.vcRate, 0);
+      return 0;
+    }
+    this.dvs.submit(d, input[0]!, input[1] ?? input[0]!, numFrames);
+    const pitch = this.dvs.pitch(d);
+    const posMs = this.dvs.positionMs(d);
+    if (idx.vcRate !== undefined) sabWrite(control, idx.vcRate, pitch);
+    if (idx.vcStatus !== undefined) sabWrite(control, idx.vcStatus, posMs >= 0 ? 1 : Math.abs(pitch) > 0.05 ? 2 : 3);
+    const mode = idx.vcMode !== undefined ? sabRead(control, idx.vcMode) : 0;
+    if (mode < 0.5 && posMs >= 0 && Math.abs(pitch) > 0.1) {
+      const trackSr = idx.trackSampleRate !== undefined ? sabRead(control, idx.trackSampleRate) || sampleRate : sampleRate;
+      const target = (posMs / 1000) * trackSr;
+      if (Math.abs(slot.playback.getPositionFrames() - target) > 0.1 * trackSr) slot.playback.seekFrames(target);
+    }
+    return pitch;
+  }
+
+  override process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
     const control = this.control;
     if (!control) {
       return true;
@@ -342,7 +393,9 @@ class EngineProcessor extends AudioWorkletProcessor {
       // Scratch OVERRIDES everything: signed speed (negative = reverse), and it
       // sounds even when the deck is "stopped" (vinyl moves under the hand).
       // Keylock is forced off while scratching (pitch follows the hand).
-      slot.playback.setKeylock(keylock && !scratching);
+      // Vinyl control: the record IS the transport (like a hand on the platter)
+      const vinylSpeed = this.vinyl(control, idx, slot, d, inputs[d], numFrames);
+      slot.playback.setKeylock(keylock && !scratching && vinylSpeed === null);
       // Key shift (semitones), independent of keylock. Forced off while scratching
       // (pitch follows the hand). The scaler is created lazily on first non-zero shift.
       slot.playback.setPitch(scratching ? 0 : pitch, formant);
@@ -351,6 +404,9 @@ class EngineProcessor extends AudioWorkletProcessor {
       if (scratching) {
         speed = scratchRate;
         processPlaying = true;
+      } else if (vinylSpeed !== null) {
+        speed = vinylSpeed;
+        processPlaying = Math.abs(vinylSpeed) > 0.005;
       } else {
         // Sync / smart fader can force a rate ratio beyond the slider's range.
         speed = ratioOverride > 0 ? ratioOverride : calculateSpeed(rate, rateRange, rateDir);

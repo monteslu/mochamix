@@ -10,3 +10,5 @@ export {
 export { WasmPeaks, type BandPeaks, type PeakSet } from './peaks.js';
 export { WasmQmAnalysis, type QmResult } from './qmanalysis.js';
 export { WasmStemsDsp, type StftViews } from './stemsdsp.js';
+export { WasmDvs, TIMECODES, type Timecode } from './dvs.js';
+export { generateTimecode } from './timecode-gen.js';
