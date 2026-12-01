@@ -2797,3 +2797,30 @@ input[type='range'].vfader::-webkit-slider-thumb {
 .autodj-bar input {
   width: 44px;
 }
+
+/* ── layout presets ── */
+.layout-switch {
+  display: inline-flex;
+  gap: 2px;
+}
+.layout-switch .tiny.active {
+  border-color: var(--accent);
+  color: var(--text);
+}
+/* browse: compact decks (no platter / pads), the library gets the room */
+.app.layout-browse .platter,
+.app.layout-browse .pad-grid {
+  display: none;
+}
+.app.layout-browse {
+  --library-fr: 3fr;
+  --library-min: 45vh;
+}
+/* booth: no library at all */
+.app.layout-booth .library,
+.app.layout-booth .splitter {
+  display: none;
+}
+.app.layout-booth {
+  grid-template-rows: auto auto 1fr 0 0 auto;
+}

@@ -110,7 +110,7 @@ export async function launchApp(profile?: string, extraArgs: string[] = [], extr
   }
   const page = await waitFor(async () => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().startsWith('app:')), 60_000);
   await page.setViewportSize({ width: 1600, height: 1000 }).catch(() => {});
-  await page.waitForSelector('.library', { timeout: 30_000 });
+  await page.waitForSelector('.app', { timeout: 30_000 });
 
   let id = 0;
   const mcp: Launched['mcp'] = async (name, args) => {

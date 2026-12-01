@@ -13,6 +13,7 @@ import { Library } from './components/Library.js';
 import { Preferences } from './components/Preferences.js';
 import { MainControls } from './components/MainControls.js';
 import { FxRack } from './components/FxRack.js';
+import { LAYOUTS, setLayout, useLayout } from './layout-presets.js';
 import { TempoFader } from './components/Faders.js';
 import { WaveformBand } from './components/WaveformBand.js';
 import { Tooltip } from './components/Tooltip.js';
@@ -84,6 +85,7 @@ function RecordButton(): React.JSX.Element {
 
 function Stage(): React.JSX.Element {
   const { started, bus } = useDj();
+  const layout = useLayout();
   const [showFx, setShowFx] = useState(false);
   const [showPrefs, setShowPrefs] = useState(false);
   const [themeId] = useTheme();
@@ -103,13 +105,20 @@ function Stage(): React.JSX.Element {
   }, [bus]);
 
   return (
-    <div className={`app${NUM_DECKS === 4 ? " decks-4" : ""}`} data-theme={themeId}>
+    <div className={`app${NUM_DECKS === 4 ? " decks-4" : ""} layout-${layout}`} data-theme={themeId}>
       <div className="titlebar">
         <span className="brand">MochaMix</span>
         <span className="build-stamp" title="renderer build time">
           {typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : 'dev'}
         </span>
         <RecordButton />
+        <span className="layout-switch" role="group" aria-label="Layout">
+          {LAYOUTS.map((l) => (
+            <button key={l.id} className={`tiny ${layout === l.id ? 'active' : ''}`} onClick={() => setLayout(l.id)} title={l.hint}>
+              {l.label}
+            </button>
+          ))}
+        </span>
         <button className={`tiny ${showFx ? 'active' : ''}`} onClick={() => setShowFx((v) => !v)} title="Effects rack">
           FX
         </button>
