@@ -170,6 +170,7 @@ export function ControllerSettings({
         </div>
 
         {showEditor && <MappingEditor />}
+        <MidiClockRow />
     </>
   );
 
@@ -182,5 +183,42 @@ export function ControllerSettings({
         {body}
       </div>
     </div>
+  );
+}
+
+/** MIDI clock out: pick an output to receive 24-ppqn clock + start/stop at the master tempo. */
+function MidiClockRow(): React.JSX.Element {
+  const { controllers, setMidiClockOutput } = useDj();
+  const [outs, setOuts] = useState<string[]>([]);
+  const [sel, setSel] = useState('');
+  useEffect(() => {
+    void controllers
+      .init()
+      .then((r) => setOuts(r.outputs))
+      .catch(() => setOuts([]));
+    void window.dj.settingsGet('midiClockOut').then((v) => setSel(v ?? ''));
+  }, [controllers]);
+  return (
+    <label className="prefs-row slider-row" style={{ marginTop: 14 }}>
+      <span>
+        MIDI clock out
+        <small>Send MIDI clock (24 ppqn, start/stop) at the playing deck's tempo, phase-aligned to its beats, so drum machines, synths, lights or a DAW follow along.</small>
+      </span>
+      <select
+        value={sel}
+        onChange={(e) => {
+          setSel(e.target.value);
+          setMidiClockOutput(e.target.value);
+          void window.dj.settingsSet('midiClockOut', e.target.value);
+        }}
+      >
+        <option value="">Off</option>
+        {outs.map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

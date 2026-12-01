@@ -460,6 +460,12 @@ export class ControllerService {
     });
   }
 
+  /** A MIDI output by (partial) name, for MIDI clock out. */
+  outputNamed(name: string): MIDIOutput | null {
+    if (!name) return null;
+    return this.findOutput(name);
+  }
+
   private findInput(name: string): MIDIInput | null {
     return matchPort([...(this.access?.inputs.values() ?? [])], name);
   }

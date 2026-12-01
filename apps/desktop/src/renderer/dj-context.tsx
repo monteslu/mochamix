@@ -11,6 +11,7 @@ import { initCuePersistence, cuePersistence } from './cue-persistence.js';
 import { KeyboardService } from './keyboard-service.js';
 import { AutoDj } from './autodj.js';
 import { BroadcastService } from './broadcast-service.js';
+import { MidiClock } from './midi-clock.js';
 import { applyAutoCues } from './auto-cues.js';
 import { applyLatencyPreference, restoreRouting, restoreInputs } from './audio-routing.js';
 import {
@@ -58,6 +59,7 @@ export interface DjRuntime {
   keyboard: KeyboardService;
   autodj: AutoDj;
   broadcast: BroadcastService;
+  setMidiClockOutput: (name: string) => void;
   /** True once the AudioContext has been started (needs a user gesture). */
   started: boolean;
   start: () => Promise<void>;
@@ -80,6 +82,7 @@ function buildRuntime(): {
   keyboard: KeyboardService;
   autodj: AutoDj;
   broadcast: BroadcastService;
+  setMidiClockOutput: (name: string) => void;
 } {
   // Persist `persist:true` controls (keylock, smart fader, crossfader curve, etc.)
   // to localStorage so they survive restarts.
@@ -197,8 +200,18 @@ function buildRuntime(): {
     }
   });
   const broadcast = new BroadcastService(engine, bus);
+  // MIDI clock out (Preferences > Controllers): 24 ppqn at the master tempo.
+  let clockOut = '';
+  const midiClock = new MidiClock({ bus, numDecks: NUM_DECKS, output: () => controllers.outputNamed(clockOut) });
+  const setMidiClockOutput = (name: string) => {
+    clockOut = name;
+    if (name) void controllers.init().then(() => midiClock.enable(true)).catch(() => {});
+    else midiClock.enable(false);
+  };
+  void window.dj?.settingsGet?.('midiClockOut').then((v) => v && setMidiClockOutput(v));
   const runtime = {
     broadcast,
+    setMidiClockOutput,
     autodj,
     keyboard,
     bus,
@@ -328,6 +341,7 @@ export function DjProvider({ children }: { children: ReactNode }): React.JSX.Ele
         keyboard: runtime.keyboard,
         autodj: runtime.autodj,
         broadcast: runtime.broadcast,
+        setMidiClockOutput: runtime.setMidiClockOutput,
         started,
         start,
       }}
