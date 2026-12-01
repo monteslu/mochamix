@@ -11,6 +11,7 @@
     { "path": "./packages/db" },
     { "path": "./packages/stem-mp4" },
     { "path": "./packages/stems" },
+    { "path": "./packages/interop" },
     { "path": "./apps/desktop" }
   ]
 }
