@@ -364,3 +364,31 @@ describe('LibraryDb: crates, history, metadata edits', () => {
     expect(db.queryTracks({ sortColumn: 'path', sortDesc: true }).map((t) => t.title)).toEqual(['z', 'y', 'x']);
   });
 });
+
+describe('LibraryDb: locked grids survive background analysis', () => {
+  it('analysis without bpmLocked cannot overwrite a locked bpm/grid/key, but fills a missing key + waveform', () => {
+    const db = new LibraryDb(':memory:');
+    const id = db.upsertTrack({ location: '/m/a.mp3', title: 'a' } as never);
+    db.setAnalysis(id, { bpm: 126, firstBeatFrame: 480, bpmLocked: 1 });
+    db.setAnalysis(id, { bpm: 63, firstBeatFrame: 99, key: '8A', waveform: new Uint8Array([1, 2]), analyzedAt: 5 });
+    const t = db.getTrack(id)!;
+    expect(t.bpm).toBe(126);
+    expect(t.firstBeatFrame).toBe(480);
+    expect(t.key).toBe('8A'); // was empty, so analysis may fill it
+    db.setAnalysis(id, { key: '3B' });
+    expect(db.getTrack(id)!.key).toBe('8A');
+    // an explicit edit (passes bpmLocked) still works
+    db.setAnalysis(id, { bpm: 128, bpmLocked: 1 });
+    expect(db.getTrack(id)!.bpm).toBe(128);
+  });
+});
+
+describe('search: location / directory (drive views)', () => {
+  it('lo:"/media/dj/STICK" finds only tracks on that drive', () => {
+    const db = new LibraryDb(':memory:');
+    db.upsertTrack({ location: '/media/dj/STICK/Contents/a.mp3', title: 'a' } as never);
+    db.upsertTrack({ location: '/home/dj/Music/b.mp3', title: 'b' } as never);
+    expect(db.queryTracks({ search: 'lo:"/media/dj/STICK"' }).map((t) => t.title)).toEqual(['a']);
+    expect(db.countTracks('lo:"/media/dj/STICK"')).toBe(1);
+  });
+});

@@ -81,6 +81,13 @@ export interface TrackMetadataPatch {
   key?: string | null;
 }
 
+/** A mounted volume carrying a DJ library (rekordbox USB, Serato, Engine DJ). */
+export interface DjDrive {
+  root: string;
+  name: string;
+  kinds: Array<'rekordbox' | 'serato' | 'engine'>;
+}
+
 export interface LibQuery {
   search?: string;
   sortColumn?: string;
@@ -203,6 +210,11 @@ export interface DjApi {
   libraryCratesForTrack: (trackId: number) => Promise<number[]>;
   // history (one session per launch, logged on every deck load)
   libraryHistory: () => Promise<Array<{ id: number; name: string; count: number }>>;
+  // DJ drives (rekordbox / Serato / Engine USB sticks), detected when mounted
+  drivesList: () => Promise<DjDrive[]>;
+  onDrivesChanged: (cb: (drives: DjDrive[]) => void) => () => void;
+  /** Import a drive's library (tracks stay on the drive) with cues, grids, playlists. */
+  driveImport: (root: string, sampleRate: number) => Promise<{ tracks: number; cues: number; playlists: number }>;
   /** Edit user metadata (title/artist/…/comment/rating/color/key). */
   libraryUpdateTrack: (id: number, patch: TrackMetadataPatch) => Promise<void>;
   /** Save generated .stem.mp4 bytes next to the track + link it. Returns the path. */

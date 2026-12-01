@@ -222,7 +222,8 @@ export async function loadTrackToDeck(
   // analyze if BPM/key unknown; cache results (background)
   if (!m.bpm || m.bpm <= 0 || !m.key) {
     void analysis.analyze(analysisFromDecoded(decoded)).then((r) => {
-      if (r.bpm > 0) {
+      // A stored (possibly locked / imported) grid wins over a fresh detection.
+      if (r.bpm > 0 && !(m.bpm && m.bpm > 0)) {
         bus.set(g, DeckKeys.fileBpm, r.bpm);
         bus.set(g, DeckKeys.firstBeatFrame, r.firstBeatFrame);
       }

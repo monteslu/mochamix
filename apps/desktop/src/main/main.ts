@@ -24,6 +24,8 @@ import { dirname, join, normalize, basename, extname } from 'node:path';
 import { LibraryService } from './library-service.js';
 import type { QueryOptions } from '@dj/db';
 import type { StoredCue, TrackMetadataPatch } from '../shared/ipc.js';
+import { DriveWatcher } from './drive-watcher.js';
+import { readDriveLibrary, importInterop } from './drive-library.js';
 import { isWebGpuPath, resolveWebGpuPath, ensureModel } from '@dj/stems/asset-server';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -551,6 +553,20 @@ function logHistory(trackId: number): void {
   db.logHistory(historySession, trackId);
 }
 ipcMain.handle('library:history', () => getLibrary().db.listHistory());
+// ── DJ drives (USB sticks / SD cards with rekordbox, Serato, Engine libraries) ──
+const driveWatcher = new DriveWatcher((drives) => {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('drives:changed', drives);
+}, () => (process.env.MOCHAMIX_EXTRA_DRIVE ? [process.env.MOCHAMIX_EXTRA_DRIVE] : []));
+ipcMain.handle('drives:list', () => {
+  driveWatcher.poll();
+  return driveWatcher.drives;
+});
+ipcMain.handle('drives:import', async (_e, root: string, sampleRate: number) => {
+  const drive = driveWatcher.drives.find((d) => d.root === root);
+  if (!drive) throw new Error(`no DJ drive mounted at ${root}`);
+  const lib = await readDriveLibrary(drive);
+  return importInterop(getLibrary().db, lib, sampleRate || 48000, drive.name);
+});
 ipcMain.handle('library:updateTrack', (_e, id: number, patch: TrackMetadataPatch) =>
   getLibrary().db.updateTrackMetadata(id, patch),
 );
@@ -741,6 +757,7 @@ app.whenReady().then(() => {
   protocol.handle(SCHEME, handleAppProtocol);
 
   const mainWin = createWindow();
+  driveWatcher.start();
 
   // MCP server (agents can DJ: load, sync, mix, record). Localhost only.
   void startMcpServer({

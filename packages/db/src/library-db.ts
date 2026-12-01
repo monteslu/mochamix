@@ -140,6 +140,17 @@ export class LibraryDb {
       bpmLocked?: number;
     },
   ): void {
+    // A locked grid (user-edited, or imported from the DJ's own rekordbox/Serato prep) is
+    // only changed by an explicit edit, i.e. a call that also passes bpmLocked. Background
+    // analysis (no bpmLocked) may still fill the waveform/downbeats and a MISSING key.
+    if (a.bpmLocked === undefined) {
+      const cur = this.db.prepare('SELECT bpm_locked, key FROM library WHERE id = ?').get(trackId) as
+        | { bpm_locked: number | null; key: string | null }
+        | undefined;
+      if (cur?.bpm_locked) {
+        a = { ...a, bpm: undefined, firstBeatFrame: undefined, key: cur.key ? undefined : a.key };
+      }
+    }
     const sets: string[] = [];
     const params: Record<string, unknown> = { id: trackId };
     if (a.bpm !== undefined) {

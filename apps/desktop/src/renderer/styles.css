@@ -2604,3 +2604,13 @@ input[type='range'].vfader::-webkit-slider-thumb {
   opacity: 0.4;
   cursor: default;
 }
+.drive-item {
+  position: relative;
+}
+.drive-item .drive-import {
+  position: absolute;
+  right: 26px;
+  top: 4px;
+  font-size: 9px;
+  padding: 1px 5px;
+}

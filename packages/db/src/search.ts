@@ -31,6 +31,17 @@ const TEXT_FIELDS: Record<string, string> = {
   cm: 'comment',
   key: 'key',
   k: 'key',
+  // Mixxx search fields
+  album_artist: 'album_artist',
+  aa: 'album_artist',
+  composer: 'composer',
+  cp: 'composer',
+  grouping: 'grouping',
+  gr: 'grouping',
+  location: 't.location',
+  lo: 't.location',
+  directory: 't.directory',
+  dir: 't.directory',
 };
 
 const NUMERIC_FIELDS: Record<string, string> = {

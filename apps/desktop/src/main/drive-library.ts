@@ -1,0 +1,141 @@
+/**
+ * Read the DJ library on a mounted drive into the neutral @dj/interop model, and import an
+ * interop library into the MochaMix database (tracks, tempo/grid, cues with colors/labels,
+ * ratings, comments, playlists/crates). Tracks keep their location ON the drive, like
+ * Mixxx's device view: they play from the stick while it is mounted.
+ */
+
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  parseSeratoDatabase,
+  seratoCrateToPlaylist,
+  keyToCamelot,
+  CUE_KIND_TO_CUE_TYPE,
+  secToFrames,
+  type InteropLibrary,
+} from '@dj/interop';
+import type { LibraryDb } from '@dj/db';
+import type { DjDrive } from '../shared/ipc.js';
+
+async function readBytes(p: string): Promise<Uint8Array | null> {
+  try {
+    return new Uint8Array(await readFile(p));
+  } catch {
+    return null;
+  }
+}
+
+async function readSerato(root: string): Promise<InteropLibrary> {
+  const dir = join(root, '_Serato_');
+  const db = await readBytes(join(dir, 'database V2'));
+  const tracks = db ? parseSeratoDatabase(db, root) : [];
+  const playlists = [];
+  let crates: string[] = [];
+  try {
+    crates = (await readdir(join(dir, 'Subcrates'))).filter((f) => f.endsWith('.crate'));
+  } catch {
+    /* no crates */
+  }
+  for (const f of crates) {
+    const bytes = await readBytes(join(dir, 'Subcrates', f));
+    if (bytes) playlists.push(seratoCrateToPlaylist(f, bytes, root));
+  }
+  return { tracks, playlists };
+}
+
+/** Optional rekordbox USB reader (export.pdb + ANLZ); null until available. */
+type RekordboxReader = (root: string, fs: { readFile(p: string): Promise<Uint8Array | null> }) => Promise<InteropLibrary>;
+let rekordboxReader: RekordboxReader | null = null;
+export function setRekordboxReader(r: RekordboxReader): void {
+  rekordboxReader = r;
+}
+
+/** Read every DJ library on the drive and merge them (tracks de-duplicated by location). */
+export async function readDriveLibrary(drive: DjDrive): Promise<InteropLibrary> {
+  const parts: InteropLibrary[] = [];
+  if (drive.kinds.includes('rekordbox') && rekordboxReader) {
+    parts.push(await rekordboxReader(drive.root, { readFile: (p) => readBytes(p.startsWith(drive.root) ? p : join(drive.root, p)) }));
+  }
+  if (drive.kinds.includes('serato')) parts.push(await readSerato(drive.root));
+  const byLoc = new Map<string, InteropLibrary['tracks'][number]>();
+  for (const p of parts) for (const t of p.tracks) if (!byLoc.has(t.location)) byLoc.set(t.location, t);
+  return { tracks: [...byLoc.values()], playlists: parts.flatMap((p) => p.playlists) };
+}
+
+export interface ImportSummary {
+  tracks: number;
+  cues: number;
+  playlists: number;
+}
+
+/**
+ * Upsert an interop library into the DB. `sampleRate` = the engine rate the app stores
+ * grid/cue frames at. `prefix` names the imported playlists (e.g. the drive name).
+ * Existing user edits win for fields the source does not carry.
+ */
+export function importInterop(db: LibraryDb, lib: InteropLibrary, sampleRate: number, prefix = ''): ImportSummary {
+  let cueCount = 0;
+  const idByLoc = new Map<string, number>();
+  for (const t of lib.tracks) {
+    const filename = t.location.split('/').pop() ?? t.location;
+    const id = db.upsertTrack({
+      location: t.location,
+      filename,
+      artist: t.artist ?? null,
+      title: t.title ?? null,
+      album: t.album ?? null,
+      genre: t.genre ?? null,
+      comment: t.comment ?? null,
+      year: t.year ? String(t.year) : null,
+      duration: t.durationSec ?? null,
+      bitrate: t.bitrate ?? null,
+      samplerate: t.sampleRate ?? null,
+    });
+    idByLoc.set(t.location, id);
+    const camelot = t.key ? keyToCamelot(t.key) : undefined;
+    db.updateTrackMetadata(id, {
+      ...(t.rating ? { rating: t.rating } : {}),
+      ...(t.color != null ? { color: t.color } : {}),
+      ...(camelot ? { key: camelot } : {}),
+    });
+    if (t.bpm && t.bpm > 0) {
+      const firstBeat = t.firstBeatSec ?? t.beatgrid?.[0]?.startSec;
+      db.setAnalysis(id, {
+        bpm: t.bpm,
+        ...(firstBeat != null ? { firstBeatFrame: secToFrames(firstBeat, sampleRate) } : {}),
+        // The DJ prepared this grid in their own software: don't let re-analysis replace it.
+        bpmLocked: 1,
+      });
+    }
+    const rows = t.cues
+      .map((c) => {
+        const type = CUE_KIND_TO_CUE_TYPE[c.kind];
+        if (type == null) return null; // memory cues: no slot in our model yet
+        const position = secToFrames(c.startSec, sampleRate);
+        const length = c.endSec != null && c.endSec > c.startSec ? secToFrames(c.endSec, sampleRate) - position : 0;
+        return { type, position, length, hotcue: c.kind === 'hotcue' || c.kind === 'loop' ? c.index : -1, label: c.label ?? null, color: c.color ?? null };
+      })
+      .filter((r): r is NonNullable<typeof r> => r != null && (r.type !== 1 && r.type !== 4 ? true : r.hotcue >= 0));
+    if (rows.length) {
+      db.setCues(id, rows);
+      cueCount += rows.length;
+    }
+  }
+  let playlists = 0;
+  for (const p of lib.playlists) {
+    const name = [prefix, ...p.path, p.name].filter(Boolean).join(' / ');
+    const ids = p.trackLocations.map((l) => idByLoc.get(l)).filter((x): x is number => x != null);
+    if (p.kind === 'crate') {
+      const c = db.listCrates().find((x) => x.name === name)?.id ?? db.createCrate(name);
+      for (const id of ids) db.addToCrate(c, id);
+    } else {
+      const existing = db.listPlaylists().find((x) => x.name === name);
+      if (existing) db.deletePlaylist(existing.id); // re-import replaces, keeping order exact
+      const pl = db.createPlaylist(name);
+      for (const id of ids) db.addToPlaylist(pl, id);
+    }
+    playlists++;
+  }
+  return { tracks: lib.tracks.length, cues: cueCount, playlists };
+}

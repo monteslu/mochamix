@@ -30,6 +30,7 @@
     "@dj/codec": "*",
     "@dj/control-bus": "*",
     "@dj/db": "*",
+    "@dj/interop": "*",
     "@dj/dsp-wasm": "*",
     "@dj/output-bus": "*",
     "@dj/stem-mp4": "*",

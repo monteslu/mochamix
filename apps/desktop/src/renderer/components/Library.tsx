@@ -5,7 +5,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { LibTrack, TrackMetadataPatch } from '../../shared/ipc.js';
+import type { DjDrive, LibTrack, TrackMetadataPatch } from '../../shared/ipc.js';
+import { MASTER, MasterKeys } from '@dj/control-bus';
 import type { StemStatus } from '../stem-queue.js';
 import { useDj, useControlValue, NUM_DECKS } from '../dj-context.js';
 import { deck as deckGroup, DeckKeys, LIBRARY, LibraryKeys } from '@dj/control-bus';
@@ -73,7 +74,10 @@ type SortCol =
   | 'comment';
 
 /** What the table is showing: the whole library, or one playlist / crate / history session. */
-type View = { kind: 'all' } | { kind: 'playlist' | 'crate' | 'history'; id: number };
+type View =
+  | { kind: 'all' }
+  | { kind: 'playlist' | 'crate' | 'history'; id: number }
+  | { kind: 'drive'; root: string };
 
 // Demo rows for visual development (?demo) — no DB/IPC needed.
 const DEMO_TRACKS: LibTrack[] = (
@@ -151,6 +155,17 @@ export function Library(): React.JSX.Element {
   const [crates, setCrates] = useState<Array<{ id: number; name: string; count: number }>>([]);
   const [history, setHistory] = useState<Array<{ id: number; name: string; count: number }>>([]);
   const [view, setView] = useState<View>({ kind: 'all' });
+  const [drives, setDrives] = useState<DjDrive[]>([]);
+  const [driveStatus, setDriveStatus] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!window.dj?.drivesList) return;
+    void window.dj.drivesList().then(setDrives);
+    return window.dj.onDrivesChanged((d) => {
+      setDrives(d);
+      // an unplugged drive's view falls back to the library
+      setView((v) => (v.kind === 'drive' && !d.some((x) => x.root === v.root) ? { kind: 'all' } : v));
+    });
+  }, []);
   const activePlaylist = view.kind === 'playlist' ? view.id : null;
   const setActivePlaylist = useCallback(
     (id: number | null) => setView(id == null ? { kind: 'all' } : { kind: 'playlist', id }),
@@ -192,7 +207,10 @@ export function Library(): React.JSX.Element {
     }
     try {
       let rows: LibTrack[];
-      if (view.kind !== 'all') {
+      if (view.kind === 'drive') {
+        const q = `lo:"${view.root}" ${search}`.trim();
+        rows = await window.dj.libraryQuery({ search: q, sortColumn: sortCol, sortDesc, limit: 2000 });
+      } else if (view.kind !== 'all') {
         // playlist / history (ordered) or crate view; the text search filters client-side
         rows =
           view.kind === 'crate'
@@ -791,6 +809,46 @@ export function Library(): React.JSX.Element {
                 🗑 delete
               </button>
             </div>
+          )}
+          {!IS_WEB && drives.length > 0 && (
+            <>
+              <div className="pl-heading">
+                <span>Devices</span>
+              </div>
+              {drives.map((d) => (
+                <div key={d.root} className="drive-item">
+                  <button
+                    className={`pl-item${view.kind === 'drive' && view.root === d.root ? ' active' : ''}`}
+                    onClick={() => setView({ kind: 'drive', root: d.root })}
+                    title={`${d.root} (${d.kinds.join(', ')}). Click to show its tracks (import first).`}
+                  >
+                    <span className="pl-icon">⏏</span> {d.name}
+                    <span className="pl-count">{d.kinds.map((k) => k[0]!.toUpperCase()).join('')}</span>
+                  </button>
+                  <button
+                    className="tiny drive-import"
+                    disabled={driveStatus[d.root] === 'importing…'}
+                    title="Read this drive's library (tracks, cues, beatgrids, playlists/crates) into MochaMix. Tracks play from the drive."
+                    onClick={async () => {
+                      setDriveStatus((s) => ({ ...s, [d.root]: 'importing…' }));
+                      try {
+                        const r = await window.dj.driveImport(d.root, bus.get(MASTER, MasterKeys.sampleRate));
+                        setDriveStatus((s) => ({ ...s, [d.root]: `${r.tracks} tracks, ${r.cues} cues, ${r.playlists} lists` }));
+                        await loadPlaylists();
+                        await loadCrates();
+                        setView({ kind: 'drive', root: d.root });
+                        void refresh();
+                      } catch (e) {
+                        setDriveStatus((s) => ({ ...s, [d.root]: `failed: ${String(e).slice(0, 80)}` }));
+                      }
+                    }}
+                  >
+                    import
+                  </button>
+                  {driveStatus[d.root] && <div className="pl-empty">{driveStatus[d.root]}</div>}
+                </div>
+              ))}
+            </>
           )}
           {!IS_WEB && (
             <>
