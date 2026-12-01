@@ -229,9 +229,9 @@ export async function loadTrackToDeck(
     void window.dj.libraryDownbeats(src.libraryId).then((blob) => {
       if (blob && blob.length >= 4) {
         const u = new Uint8Array(blob);
-        setDeckTrack(deckIndex, {
-          downbeatFrames: new Int32Array(u.buffer, u.byteOffset, u.byteLength >> 2),
-        });
+        const db = new Int32Array(u.buffer, u.byteOffset, u.byteLength >> 2);
+        setDeckTrack(deckIndex, { downbeatFrames: db });
+        engine.setBeatMap(deckIndex, db);
       }
     });
   }
@@ -253,6 +253,10 @@ export async function loadTrackToDeck(
       if (r.bpm > 0 && !(m.bpm && m.bpm > 0)) {
         bus.set(g, DeckKeys.fileBpm, r.bpm);
         bus.set(g, DeckKeys.firstBeatFrame, r.firstBeatFrame);
+        if (r.downbeatFrames && r.downbeatFrames.length > 0) {
+          setDeckTrack(deckIndex, { downbeatFrames: r.downbeatFrames });
+          engine.setBeatMap(deckIndex, r.downbeatFrames);
+        }
       }
       if (r.camelot) {
         setDeckTrack(deckIndex, { key: r.camelot });
@@ -408,9 +412,9 @@ async function loadStemFile(
       void window.dj.libraryDownbeats(src.libraryId).then((blob) => {
         if (blob && blob.length >= 4) {
           const u = new Uint8Array(blob);
-          setDeckTrack(deckIndex, {
-            downbeatFrames: new Int32Array(u.buffer, u.byteOffset, u.byteLength >> 2),
-          });
+          const db = new Int32Array(u.buffer, u.byteOffset, u.byteLength >> 2);
+          setDeckTrack(deckIndex, { downbeatFrames: db });
+          engine.setBeatMap(deckIndex, db);
         }
       });
     }
@@ -442,6 +446,7 @@ async function loadStemFile(
           // so a freshly-analyzed stem deck's measures match a non-stem deck's.
           if (r.downbeatFrames && r.downbeatFrames.length > 0) {
             setDeckTrack(deckIndex, { downbeatFrames: r.downbeatFrames });
+            engine.setBeatMap(deckIndex, r.downbeatFrames);
           }
           if (src.libraryId != null) {
             void window.dj.librarySetAnalysis(src.libraryId, {

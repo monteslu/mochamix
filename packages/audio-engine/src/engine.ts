@@ -34,6 +34,7 @@ import type { DeckControlIndices, EngineMessage, WorkletMessage } from './protoc
 import type { DecodedTrack } from './decoded-track.js';
 import { CueControl } from './controls/cue-control.js';
 import { InputManager } from './inputs.js';
+import { isVariableTempo, beatsFromDownbeats, nearestBeat } from './sync/beatmap.js';
 import { EFFECT_CATALOG } from './effects/effect-unit-control.js';
 import { SamplerBank } from './samplers.js';
 import type { EqType } from './deck-graph.js';
@@ -418,6 +419,12 @@ export class Engine {
     const bpm = this.bus.get(g, DeckKeys.fileBpm);
     const fbf = this.bus.get(g, DeckKeys.firstBeatFrame);
     const grid = makeGrid(bpm, fbf >= 0 ? fbf : 0, this.audioContext?.sampleRate ?? 48000);
+    const map = this.beatMaps[d];
+    if (map && map.length > 1) {
+      const b = nearestBeat(map, frame);
+      const len = this.bus.get(g, DeckKeys.trackSamples);
+      return b < 0 || (len > 0 && b >= len) ? frame : b;
+    }
     if (!grid) return frame;
     // The nearest beat can lie before the track start (or past its end): keep it inside
     // the track, else a cue near 0 snaps to a negative frame and is lost.
@@ -442,6 +449,22 @@ export class Engine {
         this.internalPos = false;
       }
     }
+  }
+
+  /** Per-deck variable-tempo beat maps (null = constant grid). */
+  private beatMaps: Array<Float64Array | null> = [];
+
+  /**
+   * Give a deck its analyzed downbeats. A track whose bar lengths vary (live drums, old
+   * recordings) gets a bar-resolution beat map, and quantize, beat loops, beat jumps and
+   * loop moves then follow its local tempo instead of drifting on a constant grid.
+   * Returns whether the track was judged variable-tempo.
+   */
+  setBeatMap(d: number, downbeats: ArrayLike<number> | null): boolean {
+    const variable = !!downbeats && isVariableTempo(downbeats);
+    this.beatMaps[d] = variable ? beatsFromDownbeats(downbeats!) : null;
+    this.bus.set(deckGroup(d + 1), DeckKeys.variableTempo, variable ? 1 : 0);
+    return variable;
   }
 
   /** True while the engine itself writes playposition (so it is not taken as a seek). */
@@ -636,6 +659,7 @@ export class Engine {
       enableLoop: (enabled) =>
         node.port.postMessage({ type: 'loopEnable', deck: d, enabled } satisfies EngineMessage),
       quantize: (frame) => this.quantizeFrame(d, frame),
+      beatMap: () => this.beatMaps[d] ?? null,
     });
     this.cueControls.push(cue);
     this.loopControls.push(loop);
@@ -719,6 +743,8 @@ export class Engine {
     // the new track's stored/analyzed values right after.
     this.bus.set(g, DeckKeys.fileBpm, 0);
     this.bus.set(g, DeckKeys.firstBeatFrame, -1);
+    this.beatMaps[d] = null;
+    this.bus.set(g, DeckKeys.variableTempo, 0);
     this.loopControls[d]?.setRegion(-1, -1, false);
   }
 

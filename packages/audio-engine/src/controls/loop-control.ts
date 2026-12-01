@@ -25,6 +25,7 @@ import {
   type ControlBus,
   type Group,
 } from '@dj/control-bus';
+import { advanceBeats } from '../sync/beatmap.js';
 
 export interface LoopControlDeps {
   bus: ControlBus;
@@ -43,6 +44,8 @@ export interface LoopControlDeps {
   stop?: () => void;
   /** Snap a frame to the beat grid when quantize is on (identity otherwise). */
   quantize?: (frame: number) => number;
+  /** Variable-tempo beat map (beat frames), or null for a constant grid. */
+  beatMap?: () => Float64Array | null;
 }
 
 export class LoopControl {
@@ -142,7 +145,8 @@ export class LoopControl {
     const start = this.start;
     const end = this.end;
     if (start < 0 || end <= start) return;
-    const delta = this.framesPerBeat() * beats;
+    const map = this.deps.beatMap?.();
+    const delta = map ? advanceBeats(map, start, beats) - start : this.framesPerBeat() * beats;
     const len = end - start;
     const newStart = Math.max(0, Math.min(this.deps.trackFrames() - len, start + delta));
     this.setStart(newStart);
@@ -240,7 +244,8 @@ export class LoopControl {
   /** Set a loop `beats` long from the current position and enable it. */
   private beatloop(beats: number): void {
     const start = this.deps.positionFrames();
-    const end = Math.min(start + this.framesPerBeat() * beats, this.deps.trackFrames());
+    const map = this.deps.beatMap?.();
+    const end = Math.min(map ? advanceBeats(map, start, beats) : start + this.framesPerBeat() * beats, this.deps.trackFrames());
     this.setStart(start);
     this.deps.bus.set(this.deps.group, DeckKeys.loopEndPosition, end);
     this.setEnabled(true);
@@ -277,7 +282,9 @@ export class LoopControl {
 
   /** Jump `beats` (signed) without looping — beatjump. */
   private beatjump(beats: number): void {
-    const target = this.deps.positionFrames() + this.framesPerBeat() * beats;
+    const pos = this.deps.positionFrames();
+    const map = this.deps.beatMap?.();
+    const target = map ? advanceBeats(map, pos, beats) : pos + this.framesPerBeat() * beats;
     const clamped = Math.max(0, Math.min(this.deps.trackFrames() - 1, target));
     this.deps.seekFrames?.(clamped);
   }

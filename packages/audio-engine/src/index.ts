@@ -68,3 +68,4 @@ export type {
 } from './protocol.js';
 export { InputManager, duckGain, rms, DUCK_THRESHOLD, type InputDevice } from './inputs.js';
 export { SamplerBank, samplerTempoRate } from './samplers.js';
+export { isVariableTempo, beatsFromDownbeats, nearestBeat, beatLengthAt, advanceBeats } from './sync/beatmap.js';

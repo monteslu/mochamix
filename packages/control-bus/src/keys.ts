@@ -342,6 +342,7 @@ export const DeckKeys = {
   // beats_adjust_*: nudge the track's stored BPM (beatgrid tempo) up/down.
   beatsAdjustFaster: 'beats_adjust_faster',
   beatsAdjustSlower: 'beats_adjust_slower',
+  variableTempo: 'variable_tempo', // 1 when the track drifts and uses a beat map
   // Stem FX: send ONE stem through its own effect (echo out just the vocal).
   stemFxStem: 'stem_fx_stem', // -1 off, 0 drums, 1 bass, 2 other, 3 vocals
   stemFxEffect: 'stem_fx_effect', // effect catalog index

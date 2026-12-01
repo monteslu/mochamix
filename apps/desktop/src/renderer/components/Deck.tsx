@@ -34,6 +34,7 @@ export function Deck({ deckIndex, side = 'left', compact = false, slim = false }
   const [sync, setSync] = useControl(grp, DeckKeys.syncEnabled);
   const [quantize, setQuantize] = useControl(grp, DeckKeys.quantize);
   const [slip, setSlip] = useControl(grp, DeckKeys.slipEnabled);
+  const variableTempo = useControlValue(grp, DeckKeys.variableTempo);
   const [reverse, setReverse] = useControl(grp, DeckKeys.reverse);
   const [censor, setCensor] = useState(false);
   const trackLoaded = useControlValue(grp, DeckKeys.trackLoaded);
@@ -189,6 +190,11 @@ export function Deck({ deckIndex, side = 'left', compact = false, slim = false }
           <KeyShift deckIndex={deckIndex} />
           <div className="deck-bpmrow">
             <span className="deck-bpm">{effectiveBpm > 0 ? effectiveBpm.toFixed(1) : '--.-'}</span>
+            {variableTempo > 0.5 && (
+              <span className="deck-vartempo" title="Variable tempo: this recording drifts, so loops, beat jumps and quantize follow its real bars (a flexible grid) instead of one constant BPM">
+                ~
+              </span>
+            )}
             <span className="deck-rate">
               {rateRatio >= 1 ? '+' : ''}
               {((rateRatio - 1) * 100).toFixed(1)}%

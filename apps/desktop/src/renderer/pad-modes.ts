@@ -118,6 +118,8 @@ export interface PadMode {
 // Stem pads: name + color come from the canonical STEM_COLORS palette (so pad == wave ==
 // fader and a theme recolors all of them at once); gain key + icon are pad-specific.
 const STEM_GAINS = [DeckKeys.stemGain0, DeckKeys.stemGain1, DeckKeys.stemGain2, DeckKeys.stemGain3];
+/** Per-stem key shift (semitones, on top of the deck's key shift): e.g. re-key a borrowed vocal. */
+const STEM_PITCH = [DeckKeys.stemPitch0, DeckKeys.stemPitch1, DeckKeys.stemPitch2, DeckKeys.stemPitch3];
 const STEM_ICONS = ['🥁', '🎸', '🎹', '🎤'];
 const STEMS = STEM_COLORS.map((s, i) => ({
   gain: STEM_GAINS[i]!,
@@ -171,6 +173,18 @@ const stemsMode: PadMode = {
             })),
             { separator: true },
             { label: 'Stem FX off', disabled: !fxOn(bus, i), onClick: () => bus.set(g, DeckKeys.stemFxStem, -1) },
+          ],
+        },
+        {
+          label: `${s.name} key${Math.round(bus.get(g, STEM_PITCH[i]!)) ? ` (${bus.get(g, STEM_PITCH[i]!) > 0 ? '+' : ''}${Math.round(bus.get(g, STEM_PITCH[i]!))})` : ''}`,
+          icon: '♯',
+          items: [
+            ...[-2, -1, 1, 2].map((st) => ({
+              label: `${st > 0 ? '+' : ''}${st} semitone${Math.abs(st) === 1 ? '' : 's'}`,
+              onClick: () => bus.set(g, STEM_PITCH[i]!, Math.max(-12, Math.min(12, Math.round(bus.get(g, STEM_PITCH[i]!)) + st))),
+            })),
+            { separator: true },
+            { label: 'Original key', onClick: () => bus.set(g, STEM_PITCH[i]!, 0) },
           ],
         },
         ...(i === 3

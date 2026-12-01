@@ -199,6 +199,7 @@ function deckControls(g: string): ControlDef[] {
     { group: g, key: DeckKeys.beatsAdjustFaster, default: 0 },
     { group: g, key: DeckKeys.bpmTap, default: 0 },
     { group: g, key: DeckKeys.stemFxStem, default: -1, min: -1, max: 3 },
+    { group: g, key: DeckKeys.variableTempo, default: 0 },
     { group: g, key: DeckKeys.stemFxEffect, default: 1, min: 0, max: 64, persist: true },
     { group: g, key: DeckKeys.stemFxAmount, default: 0.5, min: 0, max: 1, persist: true },
     { group: g, key: DeckKeys.stemFxMix, default: 0.6, min: 0, max: 1, persist: true },
