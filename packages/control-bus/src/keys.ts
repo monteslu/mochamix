@@ -342,6 +342,11 @@ export const DeckKeys = {
   // beats_adjust_*: nudge the track's stored BPM (beatgrid tempo) up/down.
   beatsAdjustFaster: 'beats_adjust_faster',
   beatsAdjustSlower: 'beats_adjust_slower',
+  // Stem FX: send ONE stem through its own effect (echo out just the vocal).
+  stemFxStem: 'stem_fx_stem', // -1 off, 0 drums, 1 bass, 2 other, 3 vocals
+  stemFxEffect: 'stem_fx_effect', // effect catalog index
+  stemFxAmount: 'stem_fx_amount', // the effect's metaknob 0..1
+  stemFxMix: 'stem_fx_mix', // dry/wet of the stem 0..1
   // tap tempo + beatgrid translate (Mixxx BpmControl): pulses.
   bpmTap: 'bpm_tap',
   beatsTranslateEarlier: 'beats_translate_earlier',

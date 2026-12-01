@@ -289,7 +289,9 @@ class EngineProcessor extends AudioWorkletProcessor {
 
     for (let d = 0; d < this.decks.length; d++) {
       const slot = this.decks[d]!;
-      const out = outputs[d];
+      // Two outputs per deck: [2d] the mix, [2d+1] the Stem FX send.
+      const out = outputs[d * 2];
+      const send = outputs[d * 2 + 1];
       if (!out || out.length === 0) {
         continue;
       }
@@ -361,14 +363,20 @@ class EngineProcessor extends AudioWorkletProcessor {
         }
       }
 
-      const stillPlaying = slot.playback.process(out, numFrames, speed, processPlaying);
+      slot.playback.setSendStem(Math.round(sabRead(control, idx.stemFxStem)));
+      const stillPlaying = slot.playback.process(out, numFrames, speed, processPlaying, send);
 
       // Apply pregain inline (cheap; the renderer applies EQ/volume/xfader after).
       if (pregain !== 1) {
+        // (two loops, no array spread: nothing may allocate on the audio thread)
         for (let c = 0; c < out.length; c++) {
           const ch = out[c]!;
-          for (let i = 0; i < numFrames; i++) {
-            ch[i]! *= pregain;
+          for (let i = 0; i < numFrames; i++) ch[i]! *= pregain;
+        }
+        if (send) {
+          for (let c = 0; c < send.length; c++) {
+            const ch = send[c]!;
+            for (let i = 0; i < numFrames; i++) ch[i]! *= pregain;
           }
         }
       }

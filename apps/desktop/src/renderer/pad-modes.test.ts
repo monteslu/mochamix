@@ -80,3 +80,22 @@ describe('pad modes', () => {
     expect(pads).toHaveLength(8);
   });
 });
+
+import { stemSwap } from './pad-modes.js';
+import { ControlBus as Bus2, standardControls as std2, DeckKeys as DK } from '@dj/control-bus';
+import { camelotToKey } from '@dj/analysis';
+
+describe('Stem Swap', () => {
+  it('this deck → instrumental, other → acapella, other synced + key-matched', () => {
+    const bus = new Bus2();
+    for (const c of std2(2)) bus.define(c);
+    bus.set('[Channel1]', DK.fileKeyNum, camelotToKey('8A'));
+    bus.set('[Channel2]', DK.fileKeyNum, camelotToKey('3A')); // far away on the wheel
+    stemSwap(bus, 0, 1);
+    expect(bus.get('[Channel1]', DK.stemGain3)).toBe(0);
+    expect(bus.get('[Channel1]', DK.stemGain0)).toBe(1);
+    expect(bus.get('[Channel2]', DK.stemGain3)).toBe(1);
+    expect(bus.get('[Channel2]', DK.stemGain0)).toBe(0);
+    expect(bus.get('[Channel2]', DK.pitch)).not.toBe(0); // shifted into a compatible key
+  });
+});

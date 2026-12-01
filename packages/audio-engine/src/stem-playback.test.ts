@@ -164,3 +164,27 @@ describe('stem deck seek follows in the AUDIO (regression: cue/seek moved the UI
     expect(Math.abs(decoded - published)).toBeLessThan(96000);
   });
 });
+
+describe('Stem FX send', () => {
+  it('the send stem leaves the mix and appears only on the send output', () => {
+    const pb = new DeckPlayback(ENGINE_SR);
+    pb.loadStems([dcStem(0.1), dcStem(0.2), dcStem(0.05), dcStem(0.15)]);
+    pb.setSendStem(3);
+    const out = [new Float32Array(128), new Float32Array(128)];
+    const send = [new Float32Array(128), new Float32Array(128)];
+    pb.process(out, 128, 1, true, send);
+    expect(out[0]![0]).toBeCloseTo(0.35, 3); // mix without vocals
+    expect(send[0]![0]).toBeCloseTo(0.15, 3); // vocals alone
+    expect(send[1]![0]).toBeCloseTo(0.15, 3);
+  });
+  it('no send stem: everything stays in the mix, the send is silent', () => {
+    const pb = new DeckPlayback(ENGINE_SR);
+    pb.loadStems([dcStem(0.1), dcStem(0.2), dcStem(0.05), dcStem(0.15)]);
+    pb.setSendStem(-1);
+    const out = [new Float32Array(128), new Float32Array(128)];
+    const send = [new Float32Array(128).fill(9), new Float32Array(128).fill(9)];
+    pb.process(out, 128, 1, true, send);
+    expect(out[0]![0]).toBeCloseTo(0.5, 3);
+    expect(send[0]![0]).toBe(0);
+  });
+});

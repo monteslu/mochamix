@@ -13,7 +13,8 @@ test('tag write-back: a title edit is written into the WAV file itself, audio si
     await page.evaluate(() => window.dj.settingsSet('writeTags', '1'));
     // edit via the Track Info dialog
     await page.locator('.library-table tbody tr').first().click({ button: 'right' });
-    await page.locator('.ctx-item', { hasText: 'Info / edit tags' }).click();
+    // dispatch directly: moving the pointer down the menu would open the 'Load to Sampler' submenu over it
+    await page.locator('.ctx-item', { hasText: 'Info / edit tags' }).dispatchEvent('click');
     const title = page.locator('.track-info-input').first();
     await title.fill('Written By MochaMix');
     await page.locator('.track-info-footer .primary').click();

@@ -34,6 +34,7 @@ import type { DeckControlIndices, EngineMessage, WorkletMessage } from './protoc
 import type { DecodedTrack } from './decoded-track.js';
 import { CueControl } from './controls/cue-control.js';
 import { InputManager } from './inputs.js';
+import { EFFECT_CATALOG } from './effects/effect-unit-control.js';
 import { SamplerBank } from './samplers.js';
 import type { EqType } from './deck-graph.js';
 import { LoopControl } from './controls/loop-control.js';
@@ -69,6 +70,7 @@ export class Engine {
   private node: AudioWorkletNode | null = null;
   private masterMeter: AudioWorkletNode | null = null;
   private fxTempoTimer: ReturnType<typeof setInterval> | null = null;
+  private stemFxUnits: EffectUnit[] = [];
   /** Mic / aux input channels (null until start()). */
   inputs: InputManager | null = null;
   /** Sampler slots (null until start()). */
@@ -129,8 +131,9 @@ export class Engine {
     // The engine node has one output per deck (each is stereo).
     const node = new AudioWorkletNode(ctx, 'dj-engine', {
       numberOfInputs: 0,
-      numberOfOutputs: this.numDecks,
-      outputChannelCount: new Array(this.numDecks).fill(2),
+      // two stereo outputs per deck: the mix, and the Stem FX send
+      numberOfOutputs: this.numDecks * 2,
+      outputChannelCount: new Array(this.numDecks * 2).fill(2),
     });
     this.node = node;
     node.port.onmessage = (e: MessageEvent<WorkletMessage>) => this.onWorkletMessage(e.data);
@@ -172,7 +175,8 @@ export class Engine {
     const deckIndices: DeckControlIndices[] = [];
     for (let d = 0; d < this.numDecks; d++) {
       const g = createDeckGraph(ctx, this.eqType);
-      node.connect(g.input, d, 0);
+      node.connect(g.input, d * 2, 0);
+      this.installStemFx(d, ctx, node, g);
       g.output.connect(buses.musicIn);
       g.pflOutput.connect(buses.pflIn);
       this.deckGraphs.push(g);
@@ -307,6 +311,7 @@ export class Engine {
       stemPitch2: r(DeckKeys.stemPitch2),
       stemPitch3: r(DeckKeys.stemPitch3),
       formantPreserve: r(DeckKeys.formantPreserve),
+      stemFxStem: r(DeckKeys.stemFxStem),
     };
   }
 
@@ -557,6 +562,31 @@ export class Engine {
     }, 200);
   }
 
+  /**
+   * Stem FX: the worklet routes the chosen stem out of the deck mix onto output 2d+1; it
+   * goes through its own effect insert and rejoins the deck before the EQ, so the effect
+   * hits that stem only (Serato / VirtualDJ Stem FX).
+   */
+  private installStemFx(d: number, ctx: AudioContext, node: AudioWorkletNode, g: DeckGraphNodes): void {
+    const grp = deckGroup(d + 1);
+    const unit = new EffectUnit(ctx);
+    node.connect(unit.input, d * 2 + 1, 0);
+    unit.output.connect(g.input);
+    this.stemFxUnits.push(unit);
+    const load = () => {
+      const id = EFFECT_CATALOG[Math.round(this.bus.get(grp, DeckKeys.stemFxEffect))] ?? 'echo';
+      unit.loadEffect(0, id);
+      unit.setMeta(this.bus.get(grp, DeckKeys.stemFxAmount));
+    };
+    load();
+    unit.setMix(this.bus.get(grp, DeckKeys.stemFxMix));
+    this.disconnects.push(
+      this.bus.connect(grp, DeckKeys.stemFxEffect, load),
+      this.bus.connect(grp, DeckKeys.stemFxAmount, (v) => unit.setMeta(v)),
+      this.bus.connect(grp, DeckKeys.stemFxMix, (v) => unit.setMix(v)),
+    );
+  }
+
   /** Install the per-deck EngineControl stack (cue + loop). */
   private installDeckControls(d: number, sampleRate: number): void {
     const g = deckGroup(d + 1);
@@ -764,6 +794,8 @@ export class Engine {
     this.buses = null;
     if (this.fxTempoTimer) clearInterval(this.fxTempoTimer);
     this.fxTempoTimer = null;
+    for (const u of this.stemFxUnits) u.dispose();
+    this.stemFxUnits = [];
     this.inputs?.dispose();
     this.samplers?.dispose();
     this.samplers = null;

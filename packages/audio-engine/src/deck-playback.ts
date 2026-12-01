@@ -63,6 +63,8 @@ export class DeckPlayback {
   /** Scratch stereo buffers for summing stems (allocated on stem load, not in process). */
   private stemScratchL: Float32Array | null = null;
   private stemScratchR: Float32Array | null = null;
+  /** Stem FX send: this stem (0..3) goes to the send output instead of the mix; -1 = none. */
+  private sendStem = -1;
 
   // Loop state (in source frames). When enabled and playing forward, the read
   // position wraps from loopEnd back to loopStart with a short seam crossfade.
@@ -368,11 +370,18 @@ export class DeckPlayback {
    * tempo scalar from RateControl; sign = direction). When stopped writes
    * silence. Returns true while still playing.
    */
+  /** Route one stem (0..3) to the Stem FX send output (-1 = none). */
+  setSendStem(i: number): void {
+    this.sendStem = i;
+  }
+
   process(
     outputs: Float32Array[],
     numFrames: number,
     speed: number,
     playing: boolean,
+    /** Stem FX send output (stereo); receives the send stem on stem decks. */
+    send?: Float32Array[],
   ): boolean {
     const track = this.track;
     const outChannels = outputs.length;
@@ -399,7 +408,7 @@ export class DeckPlayback {
     // speed) with per-stem gain. The mashup engine. (Keylock for stems is a future
     // refinement; stems use the linear varispeed path, which is correct for mixing.)
     if (this.stemResamplers.length > 0) {
-      return this.processStems(outputs, numFrames, speed, track);
+      return this.processStems(outputs, numFrames, speed, track, send);
     }
 
     // The time-stretch scaler runs when keylock is on OR a key shift is active. It
@@ -465,11 +474,16 @@ export class DeckPlayback {
     numFrames: number,
     speed: number,
     track: DeckTrack,
+    send?: Float32Array[],
   ): boolean {
     const outL = outputs[0]!;
     const outR = outputs[1] ?? outputs[0]!;
     outL.fill(0, 0, numFrames);
     outR.fill(0, 0, numFrames);
+    const sendL = send?.[0];
+    const sendR = send?.[1] ?? sendL;
+    sendL?.fill(0, 0, numFrames);
+    if (sendR && sendR !== sendL) sendR.fill(0, 0, numFrames);
 
     // Lazily (re)size the scratch buffers — never allocate in the steady state.
     if (!this.stemScratchL || this.stemScratchL.length < numFrames) {
@@ -524,9 +538,10 @@ export class DeckPlayback {
         // endPos comes from the unshifted-rate advance (authoritative), set once below.
         endPos = Math.min(track.frames, startPos + ratio * numFrames);
         if (gain === 0) continue;
+        const [dL, dR] = i === this.sendStem && sendL ? [sendL, sendR!] : [outL, outR];
         for (let f = 0; f < numFrames; f++) {
-          outL[f]! += sL[f]! * gain;
-          outR[f]! += sR[f]! * gain;
+          dL[f]! += sL[f]! * gain;
+          dR[f]! += sR[f]! * gain;
         }
         continue;
       }
@@ -550,9 +565,10 @@ export class DeckPlayback {
       produced = r.produced;
       endPos = r.newPosition;
       if (gain === 0) continue; // muted stem contributes nothing
+      const [dL, dR] = i === this.sendStem && sendL ? [sendL, sendR!] : [outL, outR];
       for (let f = 0; f < produced; f++) {
-        outL[f]! += sL[f]! * gain;
-        outR[f]! += sR[f]! * gain;
+        dL[f]! += sL[f]! * gain;
+        dR[f]! += sR[f]! * gain;
       }
     }
     this.position = endPos;

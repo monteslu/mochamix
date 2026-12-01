@@ -55,6 +55,8 @@ export interface DeckControlIndices {
   stemPitch2: number;
   stemPitch3: number;
   formantPreserve: number;
+  /** Stem FX send stem (-1 none, 0..3). */
+  stemFxStem: number;
 }
 
 /** Static engine configuration sent once at init. */

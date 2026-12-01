@@ -34,6 +34,7 @@ import {
 } from '@dj/control-bus';
 import { STEM_COLORS } from '@dj/waveform';
 import { EFFECT_CATALOG } from '@dj/audio-engine';
+import { shortestStepsToCompatibleKey, transposeKey } from '@dj/analysis';
 
 /** A single pad's spec for the current mode + deck. */
 export interface PadSpec {
@@ -142,11 +143,46 @@ const stemsMode: PadMode = {
     const isSolo = (bus: ControlBus, i: number) =>
       !muted(bus, g, allGains[i]!) && allGains.every((k, j) => (j === i ? !muted(bus, g, k) : muted(bus, g, k)));
 
+    const STEM_FX_CHOICES = ['echo', 'reverb', 'filter', 'flanger', 'phaser', 'gate', 'bitcrusher'];
+    const fxOn = (bus: ControlBus, i: number) => Math.round(bus.get(g, DeckKeys.stemFxStem)) === i;
     const stemPads: PadSpec[] = STEMS.map((s, i) => ({
       label: `${s.icon} ${s.name}`, // icon + name — stems are the primary identity
       color: s.color,
-      title: `${s.name} stem — click to mute/unmute, shift-click to solo (mutes the others)`,
-      watch: allGains.map((k) => ({ group: g, key: k })),
+      title: `${s.name} stem — click to mute/unmute, shift-click to solo, alt-click for Stem FX on just this stem, right-click for more`,
+      labelOf: (bus) => `${s.icon} ${s.name}${fxOn(bus, i) ? ' ✦' : ''}`,
+      alt: (bus) => bus.set(g, DeckKeys.stemFxStem, fxOn(bus, i) ? -1 : i),
+      menu: (bus) => [
+        {
+          label: `Stem FX on ${s.name}`,
+          icon: '✦',
+          items: [
+            ...STEM_FX_CHOICES.map((id) => ({
+              label: `${fxOn(bus, i) && EFFECT_CATALOG[Math.round(bus.get(g, DeckKeys.stemFxEffect))] === id ? '✓ ' : ''}${id[0]!.toUpperCase()}${id.slice(1)}`,
+              onClick: () => {
+                bus.set(g, DeckKeys.stemFxEffect, EFFECT_CATALOG.indexOf(id));
+                bus.set(g, DeckKeys.stemFxStem, i);
+              },
+            })),
+            { separator: true },
+            ...[0.25, 0.5, 0.75, 1].map((a) => ({
+              label: `Amount ${Math.round(a * 100)}%`,
+              onClick: () => bus.set(g, DeckKeys.stemFxAmount, a),
+            })),
+            { separator: true },
+            { label: 'Stem FX off', disabled: !fxOn(bus, i), onClick: () => bus.set(g, DeckKeys.stemFxStem, -1) },
+          ],
+        },
+        ...(i === 3
+          ? [
+              {
+                label: `Vocal swap with deck ${d === 0 ? 2 : 1}`,
+                icon: '⇄',
+                onClick: () => stemSwap(bus, d, d === 0 ? 1 : 0),
+              },
+            ]
+          : []),
+      ],
+      watch: [...allGains.map((k) => ({ group: g, key: k })), { group: g, key: DeckKeys.stemFxStem }],
       isActive: (bus) => !muted(bus, g, s.gain), // lit = playing
       press: (bus) => bus.set(g, s.gain, muted(bus, g, s.gain) ? 1 : 0),
       shift: (bus) => {
@@ -174,6 +210,22 @@ const stemsMode: PadMode = {
     return [...stemPads, ...comboPads];
   },
 };
+
+/**
+ * Stem Swap (VirtualDJ-style): this deck becomes the instrumental, the other deck the
+ * acapella, and the other deck is beat-synced and key-matched to this one, so its vocal
+ * sits on top of this beat.
+ */
+export function stemSwap(bus: ControlBus, d: number, other: number): void {
+  const g = deckGroup(d + 1);
+  const o = deckGroup(other + 1);
+  [1, 1, 1, 0].forEach((on, j) => bus.set(g, STEM_GAINS[j]!, on));
+  [0, 0, 0, 1].forEach((on, j) => bus.set(o, STEM_GAINS[j]!, on));
+  bus.set(o, DeckKeys.beatsync, 1);
+  const ks = bus.get(g, DeckKeys.fileKeyNum);
+  const ko = bus.get(o, DeckKeys.fileKeyNum);
+  if (ks && ko) bus.set(o, DeckKeys.pitch, shortestStepsToCompatibleKey(ko, transposeKey(ks, Math.round(bus.get(g, DeckKeys.pitch)))));
+}
 
 /** Hot Cue mode: 8 pads. Press empty = set, press set = jump (a saved loop engages),
  *  alt = save a loop, shift = clear, right-click = rename / color / save loop / clear. */
