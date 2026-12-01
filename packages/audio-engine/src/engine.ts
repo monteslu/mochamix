@@ -32,6 +32,7 @@ import { crossfaderGainForChannel, orientationFromValue } from './crossfader.js'
 import type { DeckControlIndices, EngineMessage, WorkletMessage } from './protocol.js';
 import type { DecodedTrack } from './decoded-track.js';
 import { CueControl } from './controls/cue-control.js';
+import { InputManager } from './inputs.js';
 import { LoopControl } from './controls/loop-control.js';
 import { RateControl } from './controls/rate-control.js';
 import { SmartFader } from './sync/smart-fader.js';
@@ -64,6 +65,8 @@ export class Engine {
   private ctx: AudioContext | null = null;
   private node: AudioWorkletNode | null = null;
   private masterMeter: AudioWorkletNode | null = null;
+  /** Mic / aux input channels (null until start()). */
+  inputs: InputManager | null = null;
   private buses: BusNodes | null = null;
   private busesDispose: (() => void) | null = null;
   private router: AudioOutputRouter | null = null;
@@ -131,6 +134,8 @@ export class Engine {
     this.busesDispose = busesDispose;
     // The router owns all bus→device routing (master defaults to ctx.destination).
     this.router = new AudioOutputRouter(ctx, buses);
+    // Mic / aux inputs (talkover + ducking). Devices are assigned later by the app.
+    this.inputs = new InputManager(ctx, this.bus, buses);
     void this.router.setDevice('master', 'default');
 
     // Build each deck strip: output (post-xfader) → masterIn, pflOutput → pflIn.
@@ -138,7 +143,7 @@ export class Engine {
     for (let d = 0; d < this.numDecks; d++) {
       const g = createDeckGraph(ctx);
       node.connect(g.input, d, 0);
-      g.output.connect(buses.masterIn);
+      g.output.connect(buses.musicIn);
       g.pflOutput.connect(buses.pflIn);
       this.deckGraphs.push(g);
       deckIndices.push(this.deckIndexMap(d));
@@ -148,7 +153,7 @@ export class Engine {
     }
 
     // Effect rack: N send/return units fed by any deck routed through them.
-    this.installEffectRack(ctx, buses.masterIn);
+    this.installEffectRack(ctx, buses.musicIn);
 
     // Publish the real AudioContext sample rate so the waveform grid math uses it
     // (not a hardcoded 48000) — wrong SR drifts the beat grid out of alignment.
@@ -662,6 +667,8 @@ export class Engine {
     this.busesDispose?.();
     this.busesDispose = null;
     this.buses = null;
+    this.inputs?.dispose();
+    this.inputs = null;
     this.masterMeter?.disconnect();
     this.masterMeter?.port.close();
     this.masterMeter = null;

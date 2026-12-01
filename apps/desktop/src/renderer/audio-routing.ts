@@ -4,7 +4,7 @@
  * by label. Also the AudioContext latency preference ('audioLatency').
  */
 
-import type { BusType, Engine, OutputDevice } from '@dj/audio-engine';
+import { InputManager, type BusType, type Engine, type OutputDevice } from '@dj/audio-engine';
 
 const KEY = 'audioRouting';
 const BUSES: BusType[] = ['master', 'headphone', 'booth'];
@@ -61,4 +61,39 @@ export async function restoreRouting(engine: Engine): Promise<string[]> {
 export async function applyLatencyPreference(engine: Engine): Promise<void> {
   const v = await window.dj?.settingsGet?.('audioLatency');
   if (v === 'balanced' || v === 'playback' || v === 'interactive') engine.latencyHint = v;
+}
+
+const INPUTS_KEY = 'audioInputs';
+
+/** Persist mic/aux device assignments ({group: {id,label}}). */
+export async function saveInputs(engine: Engine): Promise<void> {
+  const inputs = engine.inputs;
+  if (!inputs) return;
+  const devices = await InputManager.listInputs();
+  const out: Record<string, { id: string; label: string }> = {};
+  for (const c of inputs.groups()) {
+    if (c.deviceId) out[c.group] = { id: c.deviceId, label: devices.find((d) => d.deviceId === c.deviceId)?.label ?? '' };
+  }
+  await window.dj.settingsSet(INPUTS_KEY, JSON.stringify(out));
+}
+
+export async function restoreInputs(engine: Engine): Promise<void> {
+  const inputs = engine.inputs;
+  const raw = await window.dj?.settingsGet?.(INPUTS_KEY);
+  if (!inputs || !raw) return;
+  let saved: Record<string, { id: string; label: string }>;
+  try {
+    saved = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  const devices = await InputManager.listInputs();
+  for (const [group, s] of Object.entries(saved)) {
+    const id = matchDevice(s, devices);
+    if (!id) {
+      console.warn(`[audio] saved input for ${group} (${s.label}) not available`);
+      continue;
+    }
+    await inputs.setDevice(group, id).catch((e) => console.warn(`[audio] input ${group}:`, e));
+  }
 }

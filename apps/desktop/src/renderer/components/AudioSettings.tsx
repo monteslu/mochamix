@@ -9,7 +9,9 @@ import { useCallback, useEffect, useState } from 'react';
 import type { BusType, OutputDevice } from '@dj/audio-engine';
 import { useDj, useControlValue } from '../dj-context.js';
 import { MASTER, MasterKeys } from '@dj/control-bus';
-import { saveRouting } from '../audio-routing.js';
+import { saveRouting, saveInputs } from '../audio-routing.js';
+import { InputManager, type InputDevice } from '@dj/audio-engine';
+import { InputKeys } from '@dj/control-bus';
 
 const BUSES: Array<{ id: BusType; label: string; hint: string }> = [
   { id: 'master', label: 'Master / PA', hint: 'main mix to the speakers' },
@@ -134,6 +136,8 @@ export function AudioSettings({
           ↻ rescan devices
         </button>
 
+        <InputsSection />
+
         <div className="audio-extra">
           <label className="prefs-row">
             <input type="checkbox" checked={split > 0.5} onChange={(e) => bus.set(MASTER, MasterKeys.headSplit, e.target.checked ? 1 : 0)} />
@@ -191,5 +195,90 @@ export function AudioSettings({
         {body}
       </div>
     </div>
+  );
+}
+
+/** Mic + aux inputs: device per channel, plus the talkover ducking mode/strength. */
+function InputsSection(): React.JSX.Element {
+  const { engine, bus } = useDj();
+  const [devices, setDevices] = useState<InputDevice[]>([]);
+  const [assigned, setAssigned] = useState<Record<string, string>>({});
+  const [err, setErr] = useState<string | null>(null);
+  const ducking = useControlValue(MASTER, MasterKeys.talkoverDucking);
+  const strength = useControlValue(MASTER, MasterKeys.duckStrength);
+
+  const refresh = useCallback(async () => {
+    setDevices(await InputManager.listInputs());
+    const a: Record<string, string> = {};
+    for (const c of engine.inputs?.groups() ?? []) a[c.group] = c.deviceId ?? '';
+    setAssigned(a);
+  }, [engine]);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const assign = async (group: string, id: string) => {
+    try {
+      await engine.inputs?.setDevice(group, id || null);
+      setAssigned((a) => ({ ...a, [group]: id }));
+      setErr(null);
+      void saveInputs(engine);
+      void refresh(); // labels appear once a mic permission was granted
+    } catch (e) {
+      setErr(`Could not open that input: ${String(e)}`);
+    }
+  };
+
+  const channels = engine.inputs?.groups() ?? [];
+  return (
+    <div className="audio-extra">
+      <h4 className="prefs-subhead">Inputs</h4>
+      {err && <p className="library-error">{err}</p>}
+      <div className="bus-routes">
+        {channels.map((c) => (
+          <div key={c.group} className="bus-route">
+            <label>
+              <span className="bus-label">{c.group.replace(/[[\]]/g, '').replace('Auxiliary', 'Aux ')}</span>
+              <span className="bus-hint">{c.isMic ? 'mic: TALK puts it on air' : 'line in: ON sends it to the mix'}</span>
+            </label>
+            <select value={assigned[c.group] ?? ''} onChange={(e) => void assign(c.group, e.target.value)}>
+              <option value="">None</option>
+              {devices.map((d) => (
+                <option key={d.deviceId} value={d.deviceId}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+            <InputMeter group={c.group} />
+          </div>
+        ))}
+      </div>
+      <label className="prefs-row slider-row">
+        <span>
+          Talkover ducking
+          <small>Lower the music while you talk on a mic.</small>
+        </span>
+        <select value={String(Math.round(ducking))} onChange={(e) => bus.set(MASTER, MasterKeys.talkoverDucking, Number(e.target.value))}>
+          <option value="0">Off</option>
+          <option value="1">Auto (while you are heard)</option>
+          <option value="2">Manual (whenever TALK is on)</option>
+        </select>
+      </label>
+      <label className="prefs-row slider-row">
+        <span>
+          Duck strength <small>music drops to {Math.round((1 - strength) * 100)}%</small>
+        </span>
+        <input type="range" min={0} max={1} step={0.05} value={strength} onChange={(e) => bus.set(MASTER, MasterKeys.duckStrength, Number(e.target.value))} />
+      </label>
+    </div>
+  );
+}
+
+function InputMeter({ group }: { group: string }): React.JSX.Element {
+  const v = useControlValue(group, InputKeys.vuMeter);
+  return (
+    <span className="input-meter" title="input level">
+      <span style={{ width: `${Math.round(v * 100)}%` }} />
+    </span>
   );
 }

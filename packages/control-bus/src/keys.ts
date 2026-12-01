@@ -42,6 +42,21 @@ export function auxiliary(n: number): Group {
   return `[Auxiliary${n}]`;
 }
 
+/** Controls on a [MicrophoneN] / [AuxiliaryN] input channel (Mixxx names). */
+export const InputKeys = {
+  talkover: 'talkover', // mic on-air toggle
+  mainMix: 'main_mix', // aux: route to the main mix
+  pregain: 'pregain', // 0..4, 1 = unity
+  volume: 'volume', // 0..1
+  pfl: 'pfl',
+  orientation: 'orientation', // 0 left, 1 center, 2 right (crossfader side)
+  vuMeter: 'vu_meter',
+  peakIndicator: 'peak_indicator',
+  inputConfigured: 'input_configured', // 1 when a device is assigned
+} as const;
+export const NUM_MICROPHONES = 2;
+export const NUM_AUXILIARIES = 2;
+
 /** Effect unit group: `[EffectRack1_EffectUnit1]`.. */
 export function effectUnit(n: number): Group {
   return `[EffectRack1_EffectUnit${n}]`;
@@ -408,6 +423,10 @@ export const MasterKeys = {
   headDelay: 'headDelay',
   boothDelay: 'boothDelay',
   balance: 'balance',
+  // Mic talkover ducking of the music (Mixxx): 0 off, 1 auto (while the mic is heard),
+  // 2 manual (whenever any talkover is on). duckStrength = how far the music drops (0..1).
+  talkoverDucking: 'talkover_ducking',
+  duckStrength: 'duckStrength',
   vuMeter: 'vu_meter',
   peakIndicator: 'peak_indicator',
   vuMeterL: 'vu_meter_left',

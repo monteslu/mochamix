@@ -36,6 +36,11 @@ import {
   hotcueEndPositionKey,
   hotcueSetLoopKey,
   MarkerKeys,
+  InputKeys,
+  NUM_MICROPHONES,
+  NUM_AUXILIARIES,
+  microphone,
+  auxiliary,
   beatloopToggleKey,
   beatloopActivateKey,
 } from './keys.js';
@@ -255,6 +260,8 @@ function masterControls(): ControlDef[] {
     { group: m, key: MasterKeys.headDelay, default: 0, min: 0, max: 500, persist: true },
     { group: m, key: MasterKeys.boothDelay, default: 0, min: 0, max: 500, persist: true },
     { group: m, key: MasterKeys.balance, default: 0, min: -1, max: 1, persist: true },
+    { group: m, key: MasterKeys.talkoverDucking, default: 1, min: 0, max: 2, persist: true },
+    { group: m, key: MasterKeys.duckStrength, default: 0.6, min: 0, max: 1, persist: true },
     { group: m, key: MasterKeys.vuMeter, default: 0 },
     { group: m, key: MasterKeys.peakIndicator, default: 0 },
     { group: m, key: MasterKeys.vuMeterL, default: 0 },
@@ -285,8 +292,8 @@ function appControls(numDecks: number): ControlDef[] {
     { group: APP, key: AppKeys.numDecks, default: numDecks },
     { group: APP, key: AppKeys.numSamplers, default: 0 },
     { group: APP, key: AppKeys.numPreviewDecks, default: 0 },
-    { group: APP, key: AppKeys.numMicrophones, default: 0 },
-    { group: APP, key: AppKeys.numAuxiliaries, default: 0 },
+    { group: APP, key: AppKeys.numMicrophones, default: NUM_MICROPHONES },
+    { group: APP, key: AppKeys.numAuxiliaries, default: NUM_AUXILIARIES },
   ];
 }
 
@@ -355,6 +362,28 @@ function libraryControls(): ControlDef[] {
   return defs;
 }
 
+/** Microphone + auxiliary input channels ([Microphone], [Microphone2], [Auxiliary1..]). */
+function inputControls(): ControlDef[] {
+  const defs: ControlDef[] = [];
+  const groups = [
+    ...Array.from({ length: NUM_MICROPHONES }, (_, i) => ({ g: microphone(i + 1), mic: true })),
+    ...Array.from({ length: NUM_AUXILIARIES }, (_, i) => ({ g: auxiliary(i + 1), mic: false })),
+  ];
+  for (const { g, mic } of groups) {
+    defs.push(
+      { group: g, key: mic ? InputKeys.talkover : InputKeys.mainMix, default: 0 },
+      { group: g, key: InputKeys.pregain, default: 1, min: 0, max: 4, persist: true },
+      { group: g, key: InputKeys.volume, default: 1, min: 0, max: 1, persist: true },
+      { group: g, key: InputKeys.pfl, default: 0 },
+      { group: g, key: InputKeys.orientation, default: 1, min: 0, max: 2, persist: true },
+      { group: g, key: InputKeys.vuMeter, default: 0 },
+      { group: g, key: InputKeys.peakIndicator, default: 0 },
+      { group: g, key: InputKeys.inputConfigured, default: 0 },
+    );
+  }
+  return defs;
+}
+
 /**
  * The full standard control surface for `numDecks` decks. Pass to
  * `bus.defineAll(...)` at boot.
@@ -366,6 +395,7 @@ export function standardControls(numDecks: number): ControlDef[] {
     ...libraryControls(),
     ...recordingControls(),
     ...effectRackControls(numDecks),
+    ...inputControls(),
   ];
   for (let i = 1; i <= numDecks; i++) {
     defs.push(...deckControls(deck(i)));

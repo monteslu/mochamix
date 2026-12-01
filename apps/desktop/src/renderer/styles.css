@@ -2553,3 +2553,54 @@ input[type='range'].vfader::-webkit-slider-thumb {
 .slider-row input[type='range'] {
   width: 200px;
 }
+.prefs-subhead {
+  margin: 4px 0 8px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--text-faint);
+  text-transform: uppercase;
+}
+.input-meter {
+  display: inline-block;
+  width: 60px;
+  height: 6px;
+  background: var(--panel-2);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.input-meter span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #4ade80, #f5c542 80%, #ff5a5a);
+}
+.talk-btn {
+  position: relative;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--edge);
+  background: var(--panel-2);
+  color: var(--text-dim);
+  cursor: pointer;
+  overflow: hidden;
+}
+.talk-btn::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: var(--mic-level, 0%);
+  background: #4ade80;
+}
+.talk-btn.active {
+  background: #c2312f;
+  color: #fff;
+  border-color: #ff5a5a;
+}
+.talk-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

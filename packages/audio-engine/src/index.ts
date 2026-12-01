@@ -64,3 +64,4 @@ export type {
   LoadTrackMessage,
   WorkletMessage,
 } from './protocol.js';
+export { InputManager, duckGain, rms, DUCK_THRESHOLD, type InputDevice } from './inputs.js';

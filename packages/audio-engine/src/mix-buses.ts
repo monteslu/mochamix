@@ -25,7 +25,9 @@ import { MASTER, MasterKeys, type ControlBus } from '@dj/control-bus';
 export type BusType = 'master' | 'booth' | 'headphone';
 
 export interface BusNodes {
-  /** Decks connect their post-crossfader signal here (the main mix sum). */
+  /** Decks + effect returns connect here: the MUSIC, which talkover ducking lowers. */
+  musicIn: GainNode;
+  /** Mics / aux connect here: the main mix sum (not ducked). */
   masterIn: GainNode;
   /** Decks connect their pre-fader PFL tap here (gated by pfl). */
   pflIn: GainNode;
@@ -62,6 +64,9 @@ export function createMixBuses(ctx: BaseAudioContext, bus: ControlBus): {
   dispose: () => void;
 } {
   const masterIn = new GainNode(ctx, { gain: 1 });
+  // musicIn.gain IS the duck: InputManager lowers it while a mic talks over the music.
+  const musicIn = new GainNode(ctx, { gain: 1 });
+  musicIn.connect(masterIn);
   const pflIn = new GainNode(ctx, { gain: 1 });
 
   // Master bus: masterIn -> balance (split L/R gains, merge) -> master gain.
@@ -160,10 +165,10 @@ export function createMixBuses(ctx: BaseAudioContext, bus: ControlBus): {
   }
 
   return {
-    nodes: { masterIn, pflIn, master: masterOut, booth: boothOut, headphone: headOut },
+    nodes: { musicIn, masterIn, pflIn, master: masterOut, booth: boothOut, headphone: headOut },
     dispose: () => {
       for (const off of offs) off();
-      for (const n of [masterIn, pflIn, master, booth, headphone, headMasterGain, headPflGain, balSplit, balMerge, balL, balR, headNormal, splitPfl, splitMain, splitMerge, headSplitGain, masterOut, boothOut, headOut]) {
+      for (const n of [musicIn, masterIn, pflIn, master, booth, headphone, headMasterGain, headPflGain, balSplit, balMerge, balL, balR, headNormal, splitPfl, splitMain, splitMerge, headSplitGain, masterOut, boothOut, headOut]) {
         n.disconnect();
       }
     },

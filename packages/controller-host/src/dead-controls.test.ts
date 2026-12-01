@@ -24,8 +24,9 @@ const KNOWN_GAPS: Record<string, string> = {
   'EffectKeys.buttonParam3': 'no built-in effect exposes a button parameter yet',
   'AppKeys.numSamplers': 'static count; samplers not implemented yet',
   'AppKeys.numPreviewDecks': 'static count; preview deck not implemented yet',
-  'AppKeys.numMicrophones': 'static count; mic inputs not implemented yet',
-  'AppKeys.numAuxiliaries': 'static count; aux inputs not implemented yet',
+  'AppKeys.numMicrophones': 'static count published at boot (NUM_MICROPHONES)',
+  'AppKeys.numAuxiliaries': 'static count published at boot (NUM_AUXILIARIES)',
+  'InputKeys.orientation': 'mic/aux crossfader orientation not applied yet (inputs always go to the center)',
   'AppKeys.numDecks': 'static count published at boot from standardControls(numDecks)',
 };
 

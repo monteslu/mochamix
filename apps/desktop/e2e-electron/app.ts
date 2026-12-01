@@ -73,7 +73,7 @@ async function waitFor<T>(fn: () => Promise<T | undefined>, ms: number): Promise
   }
 }
 
-export async function launchApp(profile?: string): Promise<Launched> {
+export async function launchApp(profile?: string, extraArgs: string[] = []): Promise<Launched> {
   const base = join(APP_DIR, 'test-results');
   mkdirSync(base, { recursive: true });
   const dir = profile ?? mkdtempSync(join(base, 'profile-'));
@@ -88,6 +88,7 @@ export async function launchApp(profile?: string): Promise<Launched> {
       '--use-angle=swiftshader',
       '--enable-unsafe-swiftshader',
       `--remote-debugging-port=${CDP_PORT}`,
+      ...extraArgs,
       APP_DIR,
     ],
     {
