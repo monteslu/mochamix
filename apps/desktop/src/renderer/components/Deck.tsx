@@ -12,6 +12,7 @@ import { Platter } from './Platter.js';
 import { OverviewStrip } from './OverviewStrip.js';
 import { KeyShift } from './KeyShift.js';
 import { ContextMenu, type ContextMenuState } from './ContextMenu.js';
+import { applyAutoCues } from '../auto-cues.js';
 import { useDeckTrack } from '../deck-state.js';
 import { loadTrackToDeck } from '../track-loader.js';
 
@@ -240,6 +241,19 @@ export function Deck({ deckIndex, side = 'left', compact = false, slim = false }
                       { label: 'BPM -0.01', onClick: () => bpmControl.setBpm(deckIndex, bus.get(grp, DeckKeys.fileBpm) - 0.01) },
                       { separator: true },
                       { label: 'Undo grid change', icon: '↶', onClick: pulse(DeckKeys.beatsUndoAdjustment) },
+                      { separator: true },
+                      {
+                        label: 'Auto cues (intro / vocal / drop / break / outro)',
+                        icon: '✦',
+                        onClick: () => {
+                          try {
+                            const placed = applyAutoCues(bus, deckIndex);
+                            console.log(`[auto-cues] deck ${deckIndex + 1}: ${placed.map((c) => c.label).join(', ') || 'nothing found'}`);
+                          } catch (err) {
+                            console.warn('[auto-cues]', err);
+                          }
+                        },
+                      },
                     ],
                   });
                 }}
