@@ -101,7 +101,7 @@ const pkg = {
   homepage: 'https://github.com/monteslu/mochamix',
   repository: { type: 'git', url: 'git+https://github.com/monteslu/mochamix.git' },
   bugs: { url: 'https://github.com/monteslu/mochamix/issues' },
-  license: 'MIT',
+  license: 'GPL-3.0-or-later',
 };
 writeFileSync(join(out, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
 

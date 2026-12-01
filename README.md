@@ -144,5 +144,7 @@ scripting API, so the hundreds of controllers Mixxx supports work in MochaMix to
 
 ## License
 
-MochaMix's own code is MIT (see [LICENSE](LICENSE)). The bundled Mixxx controller mappings under
-`resources/controllers/` are GPL, licensed by their authors (see `MIXXX-LICENSE` there).
+MochaMix is free software under the **GNU GPL v3.0 or later** (see [LICENSE](LICENSE)). It
+builds on GPL components (Rubber Band for keylock, qm-dsp for analysis) and ships the Mixxx
+controller mappings under `resources/controllers/`, which are GPL and licensed by their authors
+(see `MIXXX-LICENSE` there).

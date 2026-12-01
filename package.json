@@ -2,6 +2,7 @@
   "name": "mochamix",
   "version": "0.0.0",
   "private": true,
+  "license": "GPL-3.0-or-later",
   "description": "A Mixxx-class DJ application built in Electron. Proof you can build just about anything with web tech.",
   "type": "module",
   "workspaces": [
