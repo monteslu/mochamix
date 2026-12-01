@@ -61,6 +61,8 @@ export async function restoreRouting(engine: Engine): Promise<string[]> {
 export async function applyLatencyPreference(engine: Engine): Promise<void> {
   const v = await window.dj?.settingsGet?.('audioLatency');
   if (v === 'balanced' || v === 'playback' || v === 'interactive') engine.latencyHint = v;
+  const eq = await window.dj?.settingsGet?.('eqType');
+  if (eq === 'isolator' || eq === 'shelf') engine.eqType = eq;
 }
 
 const INPUTS_KEY = 'audioInputs';

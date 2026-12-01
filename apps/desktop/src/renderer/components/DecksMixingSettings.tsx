@@ -132,6 +132,7 @@ export function DecksMixingSettings(): React.JSX.Element {
           </small>
         </span>
       </label>
+      <EqTypeRow />
       <p className="prefs-note">
         Each deck has a key (Camelot, e.g. 8A). Use the ♯/♭ buttons on a deck to shift its
         key, or <strong>match</strong> to auto-shift it into a harmonically compatible key
@@ -139,5 +140,30 @@ export function DecksMixingSettings(): React.JSX.Element {
         already mix in key with the loaded deck.
       </p>
     </div>
+  );
+}
+
+function EqTypeRow(): React.JSX.Element {
+  const [eq, setEq] = useState('isolator');
+  useEffect(() => {
+    void window.dj.settingsGet('eqType').then((v) => v && setEq(v));
+  }, []);
+  return (
+    <label className="prefs-row slider-row">
+      <span>
+        EQ type
+        <small>Isolator (Mixxx default): clean 3-band split, a kill removes the band completely. Shelving: gentler, musical curves. Applies after a restart.</small>
+      </span>
+      <select
+        value={eq}
+        onChange={(e) => {
+          setEq(e.target.value);
+          void window.dj.settingsSet('eqType', e.target.value);
+        }}
+      >
+        <option value="isolator">Isolator (Linkwitz-Riley)</option>
+        <option value="shelf">Shelving</option>
+      </select>
+    </label>
   );
 }

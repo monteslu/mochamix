@@ -34,6 +34,7 @@ import type { DeckControlIndices, EngineMessage, WorkletMessage } from './protoc
 import type { DecodedTrack } from './decoded-track.js';
 import { CueControl } from './controls/cue-control.js';
 import { InputManager } from './inputs.js';
+import type { EqType } from './deck-graph.js';
 import { LoopControl } from './controls/loop-control.js';
 import { RateControl } from './controls/rate-control.js';
 import { SmartFader } from './sync/smart-fader.js';
@@ -98,6 +99,9 @@ export class Engine {
    *  seconds. Read at start(); changing it later needs an app reload. */
   latencyHint: AudioContextLatencyCategory | number = 'interactive';
 
+  /** Deck EQ: Linkwitz-Riley isolator (Mixxx default) or shelving. Read at start(). */
+  eqType: EqType = 'isolator';
+
   /** Measured audio latency in ms: the graph's base latency + the device output latency. */
   latencyMs(): { base: number; output: number; sampleRate: number } | null {
     const c = this.ctx;
@@ -143,7 +147,7 @@ export class Engine {
     // Build each deck strip: output (post-xfader) → masterIn, pflOutput → pflIn.
     const deckIndices: DeckControlIndices[] = [];
     for (let d = 0; d < this.numDecks; d++) {
-      const g = createDeckGraph(ctx);
+      const g = createDeckGraph(ctx, this.eqType);
       node.connect(g.input, d, 0);
       g.output.connect(buses.musicIn);
       g.pflOutput.connect(buses.pflIn);
@@ -301,16 +305,17 @@ export class Engine {
 
     // EQ bands (knob 0..1..4 → dB) + per-band KILL (momentary full-cut while held). The
     // effective gain is -inf (full kill) when the kill is engaged, else the knob's dB.
-    const EQ_KILL_DB = -150; // effectively silent for a shelf/peak band
-    const eqBands: Array<[string, string, BiquadFilterNode]> = [
-      [DeckKeys.eqLow, DeckKeys.eqLowKill, g.eqLow],
-      [DeckKeys.eqMid, DeckKeys.eqMidKill, g.eqMid],
-      [DeckKeys.eqHigh, DeckKeys.eqHighKill, g.eqHigh],
+    const eqBands: Array<[string, string, 0 | 1 | 2]> = [
+      [DeckKeys.eqLow, DeckKeys.eqLowKill, 0],
+      [DeckKeys.eqMid, DeckKeys.eqMidKill, 1],
+      [DeckKeys.eqHigh, DeckKeys.eqHighKill, 2],
     ];
-    for (const [knobKey, killKey, filter] of eqBands) {
+    for (const [knobKey, killKey, band] of eqBands) {
       const applyEq = () => {
-        const killed = this.bus.get(grp, killKey) > 0.5;
-        setParam(filter.gain, killed ? EQ_KILL_DB : eqKnobToDb(this.bus.get(grp, knobKey)));
+        // a knob turned fully down is a kill too (Mixxx: the isolator's 0 is silence)
+        const knob = this.bus.get(grp, knobKey);
+        const killed = this.bus.get(grp, killKey) > 0.5 || knob <= 0.001;
+        g.setEq(band, eqKnobToDb(knob), killed);
       };
       applyEq();
       this.disconnects.push(this.bus.connect(grp, knobKey, applyEq));

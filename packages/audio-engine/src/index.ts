@@ -56,7 +56,7 @@ export {
   orientationFromValue,
   type Orientation,
 } from './crossfader.js';
-export { createDeckGraph, eqKnobToDb, type DeckGraphNodes } from './deck-graph.js';
+export { createDeckGraph, eqKnobToDb, EQ_LOW_HZ, EQ_HIGH_HZ, type DeckGraphNodes, type EqType } from './deck-graph.js';
 export { type DecodedTrack, packPlanarToSab } from './decoded-track.js';
 export type {
   DeckControlIndices,
