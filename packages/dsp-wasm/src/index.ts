@@ -9,3 +9,4 @@ export {
 } from './resampler.js';
 export { WasmPeaks, type BandPeaks, type PeakSet } from './peaks.js';
 export { WasmQmAnalysis, type QmResult } from './qmanalysis.js';
+export { WasmStemsDsp, type StftViews } from './stemsdsp.js';

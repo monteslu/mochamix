@@ -35,7 +35,7 @@ const modules = [
     name: 'resampler',
     src: 'resampler.c',
     exports: ['_resampler_pull', '_resampler_last_position', '_resampler_last_produced', '_malloc', '_free'],
-    // The resampler holds the WHOLE track's stereo float source — a 3-min song is
+    // The resampler holds the WHOLE track's stereo float source - a 3-min song is
     // ~66MB, well past the 32MB default. Without growth malloc returns 0 and the
     // heap.set() crashes with "offset is out of bounds" on load. Allow growth.
     growMemory: true,
@@ -45,12 +45,26 @@ const modules = [
     src: 'peaks.c',
     // Faithful Mixxx AnalyzerWaveform: Bessel-4 band split via FIDLIB + per-stride
     // max peaks, detail + overview in one pass. Compile FIDLIB in too. FIDLIB needs
-    // a target macro — wasm is posix-like, so T_LINUX (what Mixxx uses on Linux).
+    // a target macro - wasm is posix-like, so T_LINUX (what Mixxx uses on Linux).
     extraSrc: ['fidlib/fidlib.c'],
     defines: ['T_LINUX'],
     exports: ['_peaks_run', '_peaks_malloc', '_peaks_free'],
     growMemory: true,
-    maxMemory: 402653184, // 384MB — fits a long track's peaks + band buffers
+    maxMemory: 402653184, // 384MB - fits a long track's peaks + band buffers
+  },
+  {
+    name: 'stemsdsp',
+    src: 'stemsdsp.c',
+    // Demucs STFT/iSTFT for stem separation (the JS DSP was ~60% of separation
+    // wall time). KissFFT in FLOAT (qmanalysis uses the same sources in double)
+    // so -msimd128 vectorizes the butterflies. Fixed 32MB heap: peak live set is
+    // ~17MB (spec in/out + signal + window-sum), and no growth keeps heap views
+    // stable for the zero-copy JS wrapper.
+    extraSrc: ['qm-dsp/ext/kissfft/kiss_fft.c', 'qm-dsp/ext/kissfft/tools/kiss_fftr.c'],
+    includeDirs: ['qm-dsp/ext/kissfft', 'qm-dsp/ext/kissfft/tools'],
+    defines: ['kiss_fft_scalar=float'],
+    exports: ['_stems_stft', '_stems_istft', '_stems_downmix16k', '_malloc', '_free'],
+    growMemory: false,
   },
   {
     name: 'qmanalysis',
@@ -69,11 +83,17 @@ const modules = [
       '_qm_malloc', '_qm_free',
     ],
     growMemory: true,
-    maxMemory: 402653184, // 384MB — fits a long track (mono) + qm-dsp working set
+    maxMemory: 402653184, // 384MB - fits a long track (mono) + qm-dsp working set
   },
 ];
 
+// Optional filter: `node scripts/build-wasm.mjs stemsdsp` builds one module,
+// so touching one C file doesn't churn the other committed generated blobs
+// (emsdk version differences show up as huge base64 diffs).
+const only = process.argv[2];
+
 for (const m of modules) {
+  if (only && m.name !== only) continue;
   const out = join(wasmDir, `${m.name}-standalone.wasm`);
   // Expand any glob dirs (qm-dsp) into concrete source files.
   const globSrcs = (m.glob ?? []).flatMap((g) => {
@@ -100,7 +120,7 @@ for (const m of modules) {
       '-s', `ALLOW_MEMORY_GROWTH=${m.growMemory ? 1 : 0}`,
       '-s', 'INITIAL_MEMORY=33554432',
       // Per-module heap cap. Analysis modules run in a POOL of N workers, so N × this
-      // is reserved address space — 512MB × 7 helped exhaust the renderer mid-scan.
+      // is reserved address space - 512MB × 7 helped exhaust the renderer mid-scan.
       // Cap those at maxMemory (256MB, ample for a track + qm-dsp); others default 512MB.
       ...(m.growMemory ? ['-s', `MAXIMUM_MEMORY=${m.maxMemory ?? 536870912}`] : []),
       '-o', out,
