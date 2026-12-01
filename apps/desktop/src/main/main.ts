@@ -292,6 +292,8 @@ function createWindow(): BrowserWindow {
     title: 'MochaMix',
     // Headless (e2e): no display surface exists, so render offscreen (a normal window
     // segfaults under --ozone-platform=headless).
+    // window/taskbar icon (Linux/Windows; macOS uses the bundle icon)
+    icon: join(__dirname, '../resources/icon.png'),
     show: !HEADLESS,
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),

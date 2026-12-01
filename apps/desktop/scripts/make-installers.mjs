@@ -14,8 +14,8 @@
  *   Windows: CSC_LINK + CSC_KEY_PASSWORD (code-signing cert)
  * Without them the build is unsigned (fine for Linux and for local testing).
  *
- * Icon: put a 1024x1024 build/icon.png (electron-builder derives .icns/.ico); until then
- * the Electron default icon is used.
+ * Icon: build/icon.png (1024x1024, rendered from build/icon.svg); electron-builder derives
+ * .icns / .ico / the Linux icon theme sizes from it.
  */
 
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
