@@ -16,7 +16,7 @@ import {
   useCallback,
   type ReactNode,
 } from 'react';
-import { ControlBus, standardControls, type Group, type Key } from '@dj/control-bus';
+import { ControlBus, standardControls, deck, DeckKeys, type Group, type Key } from '@dj/control-bus';
 import { Engine } from '@dj/audio-engine';
 import { AnalysisService } from './analysis-service.js';
 import { AnalysisQueue } from './analysis-queue.js';
@@ -115,7 +115,9 @@ function buildRuntime(): {
   const engine = new Engine({ bus, numDecks: NUM_DECKS, workletUrl });
   const analysis = new AnalysisService();
   const analysisQueue = new AnalysisQueue(engine, analysis);
-  const stemQueue = new StemQueue(engine);
+  const stemQueue = new StemQueue(() =>
+    [1, 2].some((n) => bus.get(deck(n), DeckKeys.play) > 0.5),
+  );
   const stemThumbnails = new StemThumbnailBackfill(engine);
   const controllers = new ControllerService(bus);
   const recording = new RecordingService(engine);

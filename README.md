@@ -66,7 +66,7 @@ first run, ~majority of the download). To build from source instead, see **[Deve
   Mixxx-compatible names, which is what lets the Mixxx controller-mapping ecosystem work here.
 - **Mixxx is the reference, not the implementation.** A React + canvas UI, not a port of its skins.
 
-The stem-separation model (htdemucs, ~80 MB) and its WebGPU runtime are **not bundled**; they
+The stem-separation model (htdemucs, ~126 MB) and its WebGPU runtime are **not bundled**; they
 download once on first use and are cached locally (`~/.cache/mochamix/`, or the platform
 equivalent), so the install stays small and only people who use stems pay for the model.
 First stem generation needs an internet connection.

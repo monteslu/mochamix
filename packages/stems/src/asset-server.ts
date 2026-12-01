@@ -6,7 +6,7 @@
  * (app:// protocol) both stream from here. Ported from loukai webgpuAssets.
  *
  * IMPORTANT: import this ONLY from main/Node (it uses node:fs/https). The renderer
- * never imports it — it just fetches the served URLs.
+ * never imports it - it just fetches the served URLs.
  */
 
 import { existsSync, mkdirSync, statSync, renameSync, createWriteStream } from 'node:fs';
@@ -15,12 +15,15 @@ import { homedir, platform } from 'node:os';
 import https from 'node:https';
 
 const ORT_VER = '1.27.0';
-const DEMUCS_VER = '1.0.2';
 const FFMPEG_CORE_VER = '0.12.10';
 const CDN = 'https://cdn.jsdelivr.net/npm';
 const HF = 'https://huggingface.co';
 
-/** Library assets served at /webgpu-assets/<key>. */
+/**
+ * Library assets served at /webgpu-assets/<key>. The demucs runner itself is no
+ * longer here - it's vendored + bundled (packages/stems/src/vendor/demucs), so
+ * only onnxruntime-web (which fetches its own .wasm) and ffmpeg-core remain.
+ */
 const ASSETS: Record<string, string> = {
   'ort.webgpu.bundle.min.mjs': `${CDN}/onnxruntime-web@${ORT_VER}/dist/ort.webgpu.bundle.min.mjs`,
   'ort.bundle.min.mjs': `${CDN}/onnxruntime-web@${ORT_VER}/dist/ort.bundle.min.mjs`,
@@ -28,16 +31,29 @@ const ASSETS: Record<string, string> = {
   'ort-wasm-simd-threaded.asyncify.mjs': `${CDN}/onnxruntime-web@${ORT_VER}/dist/ort-wasm-simd-threaded.asyncify.mjs`,
   'ort-wasm-simd-threaded.jsep.wasm': `${CDN}/onnxruntime-web@${ORT_VER}/dist/ort-wasm-simd-threaded.jsep.wasm`,
   'ort-wasm-simd-threaded.jsep.mjs': `${CDN}/onnxruntime-web@${ORT_VER}/dist/ort-wasm-simd-threaded.jsep.mjs`,
-  'demucs/index.js': `${CDN}/demucs-web@${DEMUCS_VER}/src/index.js`,
-  'demucs/processor.js': `${CDN}/demucs-web@${DEMUCS_VER}/src/processor.js`,
-  'demucs/fft.js': `${CDN}/demucs-web@${DEMUCS_VER}/src/fft.js`,
-  'demucs/constants.js': `${CDN}/demucs-web@${DEMUCS_VER}/src/constants.js`,
   'ffmpeg-core.js': `${CDN}/@ffmpeg/core@${FFMPEG_CORE_VER}/dist/esm/ffmpeg-core.js`,
   'ffmpeg-core.wasm': `${CDN}/@ffmpeg/core@${FFMPEG_CORE_VER}/dist/esm/ffmpeg-core.wasm`,
 };
 
 /** The fast single htdemucs model (served at /webgpu-models/htdemucs.onnx). */
 const HTDEMUCS_URL = `${HF}/timcsy/demucs-web-onnx/resolve/main/htdemucs_embedded.onnx`;
+
+/**
+ * Mixed-precision htdemucs (fp16 with Conv/ConvTranspose kept fp32), split into
+ * 21 chained pieces + a manifest (126MB total vs 173MB fp32): identical output
+ * to fp32 (per-stem corr >0.9998), ~2.4x faster, and each piece is a ~10-30ms
+ * GPU submission so a playing deck's UI keeps its frame rate during generation
+ * (one monolithic session was a 100-200ms uninterruptible burst). Re-export
+ * recipe: loukai webgpu-ft-export safe16 wrapper, ORT offline BASIC optimization
+ * while still fp32 (folds constants while CPU kernels exist), then per-piece
+ * convert_float_to_float16(op_block_list=[Conv, ConvTranspose]); the split and
+ * manifest come from split_model_n.py (anchored at encoder/transformer/decoder
+ * sub-blocks, chain validated bit-exact against the monolith in fp32).
+ */
+const HF_MODEL_REPO = `${HF}/monteslu/htdemucs-web-onnx/resolve/main`;
+const MODEL_MANIFEST = 'htdemucs_split_manifest.json';
+const MODEL_PIECES = Array.from({ length: 21 }, (_, i) => `htdemucs_p${String(i).padStart(2, '0')}.onnx`);
+const MODEL_FILES = [MODEL_MANIFEST, ...MODEL_PIECES];
 
 const MIME: Record<string, string> = {
   '.mjs': 'text/javascript; charset=utf-8',
@@ -62,7 +78,7 @@ function cacheBase(): string {
 function cacheDir(): string {
   const base = cacheBase();
   const current = join(base, 'mochamix', 'webgpu');
-  // Reuse the pre-rename 'dj-app' cache if it exists (these are large downloaded models —
+  // Reuse the pre-rename 'dj-app' cache if it exists (these are large downloaded models -
   // don't force a re-download just because the app was renamed). Otherwise use the new dir.
   const legacy = join(base, 'dj-app', 'webgpu');
   if (existsSync(current)) return current;
@@ -125,14 +141,38 @@ function download(
 }
 
 /**
- * Ensure the stem-separation model is cached, reporting download progress. Called BEFORE
- * generation so the UI can show a "downloading model (one-time)" indicator instead of a
- * stuck 0% bar. No-op (resolves immediately) if already cached.
+ * Ensure the stem-separation model (manifest + all chain pieces) is cached,
+ * reporting aggregate download progress. Called BEFORE generation so the UI can
+ * show a "downloading model (one-time)" indicator instead of a stuck 0% bar.
+ * No-op (resolves immediately) if everything is already cached.
  */
 export async function ensureModel(onProgress?: DownloadProgress): Promise<void> {
-  const dest = join(cacheDir(), 'models', 'htdemucs.onnx');
-  if (existsSync(dest) && statSync(dest).size > 0) return; // already downloaded
-  await download(HTDEMUCS_URL, dest, 5, onProgress);
+  const missing = MODEL_FILES.filter((f) => {
+    const dest = join(cacheDir(), 'models', f);
+    return !existsSync(dest) || statSync(dest).size === 0;
+  });
+  if (missing.length === 0) return;
+  // Aggregate progress across files: per-file byte counts summed; totals settle
+  // as each file's content-length arrives, so report against the running sum.
+  const received = new Map<string, number>();
+  const totals = new Map<string, number>();
+  const report = () => {
+    if (!onProgress) return;
+    let rx = 0;
+    let tot = 0;
+    for (const v of received.values()) rx += v;
+    for (const v of totals.values()) tot += v;
+    onProgress(rx, totals.size === missing.length ? tot : 0);
+  };
+  await Promise.all(
+    missing.map((f) =>
+      download(`${HF_MODEL_REPO}/${f}`, join(cacheDir(), 'models', f), 5, (rx, tot) => {
+        received.set(f, rx);
+        totals.set(f, tot);
+        report();
+      }),
+    ),
+  );
 }
 
 /**
@@ -155,7 +195,11 @@ export async function resolveModel(rel: string): Promise<string | null> {
   if (!rel || rel.includes('..')) return null;
   const dest = join(cacheDir(), 'models', rel);
   if (existsSync(dest) && statSync(dest).size > 0) return dest;
-  const upstream = rel === 'htdemucs.onnx' ? HTDEMUCS_URL : `${HF}/${rel}`;
+  const upstream = MODEL_FILES.includes(rel)
+    ? `${HF_MODEL_REPO}/${rel}`
+    : rel === 'htdemucs.onnx'
+      ? HTDEMUCS_URL
+      : `${HF}/${rel}`;
   if (!upstream.startsWith('https://huggingface.co/')) return null;
   await download(upstream, dest);
   return dest;

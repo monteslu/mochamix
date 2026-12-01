@@ -12,7 +12,7 @@
 
 import rawr from 'rawr';
 import { worker as workerTransport } from 'rawr/transports/worker';
-import { generateStems, type GenerateProgress } from './index.js';
+import { generateStems, generateStemsFromFile, type GenerateProgress } from './index.js';
 
 // rawr peer: the main thread calls peer.notifiers/methods; we emit progress via a
 // notification so the bar updates live during the long separation.
@@ -26,13 +26,14 @@ const peer = rawr({
       leftBuf: ArrayBuffer,
       rightBuf: ArrayBuffer,
       sampleRate: number,
-      opts: { model?: 'htdemucs' | 'htdemucs_ft'; assetBase?: string; title?: string },
+      opts: { model?: 'htdemucs' | 'htdemucs_ft'; assetBase?: string; title?: string; gentle?: boolean },
     ): Promise<ArrayBuffer> {
       const left = new Float32Array(leftBuf);
       const right = new Float32Array(rightBuf);
       const bytes = await generateStems(left, right, sampleRate, {
         model: opts.model,
         assetBase: opts.assetBase,
+        gentle: opts.gentle,
         metadata: opts.title ? { title: opts.title } : undefined,
         onProgress: (p: GenerateProgress) => {
           // fire-and-forget progress notification to the main thread
@@ -40,6 +41,29 @@ const peer = rawr({
         },
       });
       // return a fresh ArrayBuffer (structured-cloned back to the main thread)
+      const out = new ArrayBuffer(bytes.byteLength);
+      new Uint8Array(out).set(bytes);
+      return out;
+    },
+
+    /**
+     * Same pipeline, but from ENCODED file bytes: ffmpeg (nested worker) decodes
+     * to 44.1k stereo here, so the main thread never touches PCM at all.
+     */
+    async generateFromFile(
+      fileBuf: ArrayBuffer,
+      fileName: string,
+      opts: { model?: 'htdemucs' | 'htdemucs_ft'; assetBase?: string; title?: string; gentle?: boolean },
+    ): Promise<ArrayBuffer> {
+      const bytes = await generateStemsFromFile(fileBuf, fileName, {
+        model: opts.model,
+        assetBase: opts.assetBase,
+        gentle: opts.gentle,
+        metadata: opts.title ? { title: opts.title } : undefined,
+        onProgress: (p: GenerateProgress) => {
+          peer.notifiers.progress?.(p);
+        },
+      });
       const out = new ArrayBuffer(bytes.byteLength);
       new Uint8Array(out).set(bytes);
       return out;

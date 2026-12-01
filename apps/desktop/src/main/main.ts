@@ -349,7 +349,7 @@ ipcMain.handle('library:query', (_e, opts: QueryOptions) => getLibrary().query(o
 ipcMain.handle('library:count', (_e, search?: string) => getLibrary().count(search));
 
 // ── Stem model: download (with progress) before generation ───────────────────
-// The ~80MB htdemucs model downloads once on first use. Called before generating so the
+// The ~126MB htdemucs model downloads once on first use. Called before generating so the
 // renderer can show a "downloading model" indicator; streams byte progress back to the
 // caller via 'stems:modelProgress'. Resolves immediately if already cached.
 ipcMain.handle('stems:ensureModel', async (e) => {

@@ -379,7 +379,7 @@ export function Library(): React.JSX.Element {
       if (isWeb && !sessionStorage.getItem('stem-perf-warned')) {
         sessionStorage.setItem('stem-perf-warned', '1');
         const ok = window.confirm(
-          'Generating stems runs an AI model in your browser. It downloads a ~80 MB model the first time and uses a lot of GPU/CPU, so playback may stutter while it runs. Continue?',
+          'Generating stems runs an AI model in your browser. It downloads a ~126 MB model the first time and uses a lot of GPU/CPU, so playback may stutter while it runs. Continue?',
         );
         if (!ok) return;
       }
@@ -884,7 +884,7 @@ function StemCell({
         className="stem-progress"
         title={
           downloading
-            ? `Downloading the AI stem model (one-time, ~80 MB) — ${pct}%`
+            ? `Downloading the AI stem model (one-time, ~126 MB) — ${pct}%`
             : `${status.phase ?? ''} ${pct}%`
         }
       >

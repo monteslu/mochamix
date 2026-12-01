@@ -13,19 +13,68 @@ import rawr from 'rawr';
 import { dom as domTransport } from 'rawr/transports/worker';
 
 interface RawrPeer {
-  methods: { encode: (bytes: Uint8Array, bitrate: number) => Promise<Uint8Array> };
+  methods: {
+    encode: (bytes: Uint8Array, bitrate: number) => Promise<Uint8Array>;
+    decode: (
+      bytes: Uint8Array,
+      name: string,
+    ) => Promise<{ left: ArrayBuffer; right: ArrayBuffer; frames: number; sampleRate: number }>;
+  };
 }
 
-let peer: RawrPeer | null = null;
-let worker: Worker | null = null;
+interface Slot {
+  worker: Worker;
+  peer: RawrPeer;
+  busy: number;
+}
 
-function getPeer(): RawrPeer {
-  if (peer) return peer;
-  // The worker is a same-origin module worker bundled by Vite from this package.
-  worker = new Worker(new URL('./vendor/aacWorker.js', import.meta.url), { type: 'module' });
-  // Generous timeout: the first call also fetches + instantiates the ~32MB core.
-  peer = rawr({ transport: domTransport(worker), timeout: 120000 }) as unknown as RawrPeer;
-  return peer;
+// A small POOL of ffmpeg workers so the 5 encodes per stem job (mixdown + 4
+// stems) run concurrently instead of pinning one core 5× as long. Each worker
+// costs one core while encoding plus its own ffmpeg heap, so the default stays
+// modest and scales with the machine. Workers spawn lazily, up to the cap.
+const slots: Slot[] = [];
+let poolCap = defaultPoolSize();
+
+function defaultPoolSize(): number {
+  const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
+  return Math.min(5, Math.max(2, Math.floor(cores / 4)));
+}
+
+/** Override the encode-worker pool size (1..8). Call before the first encode. */
+export function configureAacEncoder(opts: { poolSize?: number }): void {
+  if (opts.poolSize !== undefined) poolCap = Math.min(8, Math.max(1, Math.floor(opts.poolSize)));
+}
+
+/** Current encode concurrency cap (generateStems sizes its job limiter to this). */
+export function aacPoolSize(): number {
+  return poolCap;
+}
+
+function getSlot(): Slot {
+  // An idle worker first; else grow the pool; else the least-busy one (ffmpeg's
+  // exec() blocks its worker thread, so queued requests serialize there anyway).
+  const idle = slots.find((s) => s.busy === 0);
+  if (idle) return idle;
+  if (slots.length < poolCap) {
+    // The worker is a same-origin module worker bundled by Vite from this package.
+    const worker = new Worker(new URL('./vendor/aacWorker.js', import.meta.url), { type: 'module' });
+    // Generous timeout: the first call also fetches + instantiates the ~32MB core.
+    const peer = rawr({ transport: domTransport(worker), timeout: 120000 }) as unknown as RawrPeer;
+    const slot: Slot = { worker, peer, busy: 0 };
+    slots.push(slot);
+    return slot;
+  }
+  return slots.reduce((a, b) => (b.busy < a.busy ? b : a));
+}
+
+async function withSlot<T>(fn: (peer: RawrPeer) => Promise<T>): Promise<T> {
+  const slot = getSlot();
+  slot.busy++;
+  try {
+    return await fn(slot.peer);
+  } finally {
+    slot.busy--;
+  }
 }
 
 /**
@@ -40,17 +89,28 @@ export async function encodeWavToAac(
   else if (wav instanceof ArrayBuffer) bytes = new Uint8Array(wav);
   else bytes = new Uint8Array(await wav.arrayBuffer());
 
-  const result = await getPeer().methods.encode(bytes, bitrate);
+  const result = await withSlot((peer) => peer.methods.encode(bytes, bitrate));
   return result instanceof Uint8Array ? result : new Uint8Array(result);
 }
 
-/** Tear down the encode worker. */
+/**
+ * Decode an audio FILE (mp3/m4a/flac/ogg/wav/…) to stereo Float32 PCM at
+ * 44.1kHz on the ffmpeg worker - same cached core as the encoder, entirely off
+ * whatever thread calls this. ffmpeg resamples and up/downmixes in one pass.
+ */
+export async function decodeFileToStereo44k(
+  fileBytes: ArrayBuffer | Uint8Array,
+  name: string,
+): Promise<{ left: Float32Array; right: Float32Array; sampleRate: number }> {
+  const bytes = fileBytes instanceof Uint8Array ? fileBytes : new Uint8Array(fileBytes);
+  const r = await withSlot((peer) => peer.methods.decode(bytes, name));
+  return { left: new Float32Array(r.left), right: new Float32Array(r.right), sampleRate: r.sampleRate };
+}
+
+/** Tear down all encode workers. */
 export function disposeAacEncoder(): void {
-  if (worker) {
-    worker.terminate();
-    worker = null;
-    peer = null;
-  }
+  for (const s of slots) s.worker.terminate();
+  slots.length = 0;
 }
 
 /** ffmpeg's native aac encoder priming delay (samples). Passed to the muxer. */

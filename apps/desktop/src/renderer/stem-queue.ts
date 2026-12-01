@@ -1,5 +1,5 @@
 /**
- * Stem-generation queue — the user clicks "Generate Stems" on a library row, this
+ * Stem-generation queue - the user clicks "Generate Stems" on a library row, this
  * decodes the track → runs WebGPU Demucs separation + AAC encode + .stem.mp4 mux
  * (@dj/stems, all in the renderer) → hands the bytes to main to write next to the
  * original and link it. One job at a time (separation is GPU-heavy). Exposes a
@@ -11,9 +11,8 @@
 
 import { decodeArrayBuffer } from '@dj/codec';
 import { computeStemWaveforms } from './stem-thumbnail.js';
-import { generateStemsInWorker } from '@dj/stems/generate-client';
+import { generateStemsInWorker, generateStemsFromFileInWorker } from '@dj/stems/generate-client';
 import type { GenerateProgress } from '@dj/stems';
-import type { Engine } from '@dj/audio-engine';
 
 export interface StemStatus {
   /** Track id currently generating, or null when idle. */
@@ -24,7 +23,7 @@ export interface StemStatus {
   phase: GenerateProgress['phase'] | null;
   /** How many jobs remain (including current). */
   remaining: number;
-  /** Track ids WAITING in the queue (not the one currently generating) — so a row can
+  /** Track ids WAITING in the queue (not the one currently generating) - so a row can
    *  tell if IT specifically is queued, vs. just "something is queued". */
   queued: Set<number>;
   /** Track ids whose stems completed this session (rows refresh to "stems ✓"). */
@@ -36,6 +35,13 @@ export interface StemStatus {
 type Listener = () => void;
 
 export class StemQueue {
+  /**
+   * @param isAnyDeckPlaying live probe: when a deck is audibly playing at job
+   * start, generation runs in GENTLE mode (GPU paced to ~50% duty + smaller
+   * encode burst) so the set stays smooth; full speed when the decks are idle.
+   */
+  constructor(private readonly isAnyDeckPlaying: () => boolean = () => false) {}
+
   private queue: number[] = [];
   private running = false;
   private stopped = false;
@@ -49,8 +55,6 @@ export class StemQueue {
     failed: new Set(),
   };
   private readonly listeners = new Set<Listener>();
-
-  constructor(private readonly engine: Engine) {}
 
   getStatus(): StemStatus {
     return this.status;
@@ -99,7 +103,7 @@ export class StemQueue {
         this.status.remaining = this.queue.length + 1;
         this.emit();
         try {
-          // First use: make sure the ~80MB stem model is downloaded, surfacing byte progress
+          // First use: make sure the ~126MB stem model is downloaded, surfacing byte progress
           // so the row shows "downloading model" instead of a stuck 0% bar. No-op if cached.
           await this.ensureModelWithProgress();
           await this.generateOne(id);
@@ -150,53 +154,62 @@ export class StemQueue {
     const file = await window.dj.readTrackById(id);
     if (!file) throw new Error('track bytes unavailable');
     if (file.isStem) return; // already stems
-    const ctx = this.engine.audioContext;
-    if (!ctx) throw new Error('audio engine not started');
 
-    const decoded = await decodeArrayBuffer(ctx, file.data, file.name);
-    // decodeArrayBuffer gives planar Float32 in a shared buffer; pull L/R.
-    const all = new Float32Array(decoded.sampleBuffer);
-    const frames = decoded.frames;
-    const left = all.subarray(0, frames);
-    const right = decoded.channels > 1 ? all.subarray(frames, frames * 2) : left;
-    console.log(
-      `[stems] decoded "${file.name}" ${(frames / decoded.sampleRate).toFixed(1)}s @ ${decoded.sampleRate}Hz → separating in worker (off main thread)`,
-    );
-
-    // Run the WHOLE pipeline in a Worker so the main-thread waveform rAF keeps
-    // ticking while WebGPU Demucs runs.
+    // Throttle UI emits: demucs fires progress very frequently and each emit()
+    // re-renders the WHOLE library table (every StemCell/RowWaveform). Only emit
+    // when progress moved ≥1% or the phase changed - otherwise we add main-thread
+    // jank on top of the separation. (The progress bar at 1% steps is plenty.)
     let lastLogged = -1;
     let lastEmitted = -1;
     let lastPhase: GenerateProgress['phase'] | null = null;
-    const bytes = await generateStemsInWorker(
-      Float32Array.from(left),
-      Float32Array.from(right),
-      decoded.sampleRate,
-      {
+    const onProgress = (p: GenerateProgress) => {
+      this.status.progress = p.progress;
+      this.status.phase = p.phase;
+      const bucket = Math.floor(p.progress * 100);
+      if (bucket !== lastEmitted || p.phase !== lastPhase) {
+        lastEmitted = bucket;
+        lastPhase = p.phase;
+        this.emit();
+      }
+      if (p.log) console.log(`[stems] ${p.log}`);
+      // log every ~10% so the console shows steady progress
+      const pct = Math.floor(p.progress * 10);
+      if (pct !== lastLogged) {
+        lastLogged = pct;
+        console.log(`[stems] ${p.phase} ${Math.round(p.progress * 100)}%`);
+      }
+    };
+
+    // Preferred path: ship the ENCODED file bytes to the stems worker; ffmpeg
+    // decodes there at 44.1k (the model's training rate), so decode, separation,
+    // encode, and mux all stay off the main thread. Fallback (exotic container
+    // ffmpeg-core can't demux, worker failure): decode here on a 44.1k
+    // OfflineAudioContext like before and send PCM.
+    const gentle = this.isAnyDeckPlaying();
+    if (gentle) console.log('[stems] a deck is playing - generating in gentle mode (paced GPU)');
+
+    let bytes: Uint8Array;
+    try {
+      bytes = await generateStemsFromFileInWorker(file.data, file.name, {
         title: file.name,
-        onProgress: (p: GenerateProgress) => {
-          this.status.progress = p.progress;
-          this.status.phase = p.phase;
-          // Throttle UI emits: demucs fires progress very frequently and each emit()
-          // re-renders the WHOLE library table (every StemCell/RowWaveform). Only emit
-          // when progress moved ≥1% or the phase changed — otherwise we add main-thread
-          // jank on top of the separation. (The progress bar at 1% steps is plenty.)
-          const bucket = Math.floor(p.progress * 100);
-          if (bucket !== lastEmitted || p.phase !== lastPhase) {
-            lastEmitted = bucket;
-            lastPhase = p.phase;
-            this.emit();
-          }
-          if (p.log) console.log(`[stems] ${p.log}`);
-          // log every ~10% so the console shows steady progress
-          const pct = Math.floor(p.progress * 10);
-          if (pct !== lastLogged) {
-            lastLogged = pct;
-            console.log(`[stems] ${p.phase} ${Math.round(p.progress * 100)}%`);
-          }
-        },
-      },
-    );
+        gentle,
+        onProgress,
+      });
+    } catch (e) {
+      console.warn(`[stems] worker decode failed for "${file.name}" - decoding on main thread`, e);
+      const ctx = new OfflineAudioContext(2, 1, 44100);
+      const decoded = await decodeArrayBuffer(ctx, file.data, file.name);
+      const all = new Float32Array(decoded.sampleBuffer);
+      const frames = decoded.frames;
+      const left = all.subarray(0, frames);
+      const right = decoded.channels > 1 ? all.subarray(frames, frames * 2) : left;
+      bytes = await generateStemsInWorker(
+        Float32Array.from(left),
+        Float32Array.from(right),
+        decoded.sampleRate,
+        { title: file.name, gentle, onProgress },
+      );
+    }
 
     const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     const path = await window.dj.saveStems(id, ab as ArrayBuffer);
@@ -207,7 +220,8 @@ export class StemQueue {
     // Compute + cache the per-stem overview waveforms so the library thumbnail can
     // render the colored 4-stem wave (off the just-muxed file we already have).
     try {
-      const sw = await computeStemWaveforms(ctx, ab as ArrayBuffer);
+      const thumbCtx = new OfflineAudioContext(2, 1, 44100);
+      const sw = await computeStemWaveforms(thumbCtx, ab as ArrayBuffer);
       if (sw) await window.dj.librarySetStemWaveforms(id, sw);
     } catch (e) {
       console.warn(`[stems] stem-thumbnail compute failed for ${id}`, e);

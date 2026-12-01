@@ -15,7 +15,7 @@ import { extractAllTracks } from '@dj/stem-mp4';
  * file isn't a valid 5-track STEMS file.
  */
 export async function computeStemWaveforms(
-  ctx: AudioContext,
+  ctx: BaseAudioContext,
   stemMp4: ArrayBuffer,
 ): Promise<Uint8Array | null> {
   const tracks = extractAllTracks(new Uint8Array(stemMp4));

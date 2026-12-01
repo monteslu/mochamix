@@ -1,5 +1,5 @@
 /**
- * AAC encode worker — runs ffmpeg-core's blocking exec() OFF the renderer main
+ * AAC encode worker - runs ffmpeg-core's blocking exec() OFF the renderer main
  * thread so encoding stems never freezes the creator UI.
  *
  * Vite bundles this (rawr + glue) into a module-worker chunk; ffmpeg-core itself
@@ -77,4 +77,50 @@ async function encode(wav, bitrate = 192000) {
   }
 }
 
-rawr({ transport: workerTransport(), methods: { encode } });
+/**
+ * Decode ANY audio file ffmpeg understands to stereo Float32 PCM at 44.1kHz
+ * (the htdemucs training rate - ffmpeg resamples + up/downmixes in one pass).
+ * Runs on the same cached core as encode, so decode+encode cost one 32MB load.
+ * @param {Uint8Array|ArrayBuffer} fileBytes
+ * @param {string} name original filename (extension hints the demuxer)
+ * @returns {Promise<{left: ArrayBuffer, right: ArrayBuffer, frames: number, sampleRate: number}>}
+ */
+async function decode(fileBytes, name) {
+  const core = await getCore();
+  const bytes = fileBytes instanceof Uint8Array ? fileBytes : new Uint8Array(fileBytes);
+  const ext =
+    String(name || '')
+      .slice(String(name || '').lastIndexOf('.') + 1)
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '') || 'bin';
+  const inName = `dec_${Math.floor(performance.now())}_${bytes.length}.${ext}`;
+  const outName = `${inName}.f32`;
+  core.FS.writeFile(inName, bytes);
+  try {
+    const rc = core.exec('-i', inName, '-f', 'f32le', '-ac', '2', '-ar', '44100', outName);
+    if (rc !== 0 && rc !== undefined) throw new Error(`ffmpeg-core decode exited ${rc}`);
+    const out = core.FS.readFile(outName);
+    const interleaved = new Float32Array(out.buffer, out.byteOffset, out.byteLength >> 2);
+    const frames = interleaved.length >> 1;
+    const left = new Float32Array(frames);
+    const right = new Float32Array(frames);
+    for (let i = 0; i < frames; i++) {
+      left[i] = interleaved[2 * i];
+      right[i] = interleaved[2 * i + 1];
+    }
+    return { left: left.buffer, right: right.buffer, frames, sampleRate: 44100 };
+  } finally {
+    try {
+      core.FS.unlink(inName);
+    } catch {
+      /* ignore */
+    }
+    try {
+      core.FS.unlink(outName);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+rawr({ transport: workerTransport(), methods: { encode, decode } });
