@@ -11,6 +11,7 @@ export type InteropFormat =
   | 'serato-database'
   | 'm3u'
   | 'csv'
+  | 'mochamix-library'
   | 'unknown';
 
 function headText(first: Uint8Array | string | undefined): string {
@@ -42,6 +43,7 @@ export function detectFormat(filename: string, firstBytes?: Uint8Array | string)
     if (/<NML[\s>]/.test(head)) return 'traktor-nml';
     if (/<plist[\s>]/.test(head) || /<!DOCTYPE plist/i.test(head)) return 'itunes-xml';
     if (/^\uFEFF?#EXTM3U/.test(head)) return 'm3u';
+    if (/^\uFEFF?\s*\{[\s\S]*"format"\s*:\s*"mochamix-library"/.test(head)) return 'mochamix-library';
   }
   const name = filename.replace(/^.*[\\/]/, '').toLowerCase();
   if (name.endsWith('.nml')) return 'traktor-nml';

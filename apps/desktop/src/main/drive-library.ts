@@ -14,6 +14,8 @@ import {
   CUE_KIND_TO_CUE_TYPE,
   secToFrames,
   readRekordboxUsb,
+  parseOpenLibrary,
+  writeOpenLibrary,
   detectFormat,
   parseRekordboxXml,
   writeRekordboxXml,
@@ -179,6 +181,8 @@ export function parseLibraryFile(name: string, bytes: Uint8Array, dir: string): 
       return { tracks: [], playlists: [seratoCrateToPlaylist(name, bytes, '/')] };
     case 'serato-database':
       return { tracks: parseSeratoDatabase(bytes, '/'), playlists: [] };
+    case 'mochamix-library':
+      return parseOpenLibrary(text());
     default:
       throw new Error(`Unrecognized library file: ${name}`);
   }
@@ -250,10 +254,12 @@ export function exportInterop(
   return { tracks, playlists };
 }
 
-export type ExportFormat = 'rekordbox-xml' | 'traktor-nml' | 'm3u' | 'csv';
+export type ExportFormat = 'rekordbox-xml' | 'traktor-nml' | 'm3u' | 'csv' | 'mochamix-json';
 
 export function writeLibraryFile(lib: InteropLibrary, format: ExportFormat): string {
   switch (format) {
+    case 'mochamix-json':
+      return writeOpenLibrary(lib);
     case 'rekordbox-xml':
       return writeRekordboxXml(lib);
     case 'traktor-nml':

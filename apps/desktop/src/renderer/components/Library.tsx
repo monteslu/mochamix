@@ -811,7 +811,7 @@ export function Library(): React.JSX.Element {
               const scope =
                 view.kind === 'playlist' ? { playlistId: view.id } : view.kind === 'crate' ? { crateId: view.id } : {};
               const what = view.kind === 'playlist' || view.kind === 'crate' ? 'this list' : 'the library';
-              const exp = (f: 'rekordbox-xml' | 'traktor-nml' | 'm3u' | 'csv') => () =>
+              const exp = (f: 'rekordbox-xml' | 'traktor-nml' | 'm3u' | 'csv' | 'mochamix-json') => () =>
                 void window.dj.libraryExportFile(f, sr, scope).then((p) => p && setDbNote(`exported ${p}`));
               setCtxMenu({
                 x: e.clientX,
@@ -831,6 +831,7 @@ export function Library(): React.JSX.Element {
                   },
                   { label: `Generate stems for every track in ${what === 'the library' ? 'this view' : what}`, icon: '🎚', onClick: () => void batchStems(tracks) },
                   { separator: true },
+                  { label: `Export ${what} as MochaMix Open Library (JSON)…`, icon: '⇡', onClick: exp('mochamix-json') },
                   { label: `Export ${what} as rekordbox XML…`, icon: '⇡', onClick: exp('rekordbox-xml') },
                   { label: `Export ${what} as Traktor NML…`, icon: '⇡', onClick: exp('traktor-nml') },
                   { label: `Export ${what} as M3U…`, icon: '⇡', onClick: exp('m3u') },

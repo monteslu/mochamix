@@ -219,7 +219,7 @@ export interface DjApi {
   libraryImportFile: (sampleRate: number) => Promise<{ tracks: number; cues: number; playlists: number } | null>;
   /** Export the library (or one playlist/crate) as rekordbox XML / Traktor NML / M3U / CSV. */
   libraryExportFile: (
-    format: 'rekordbox-xml' | 'traktor-nml' | 'm3u' | 'csv',
+    format: 'rekordbox-xml' | 'traktor-nml' | 'm3u' | 'csv' | 'mochamix-json',
     sampleRate: number,
     scope?: { playlistId?: number; crateId?: number },
   ) => Promise<string | null>;

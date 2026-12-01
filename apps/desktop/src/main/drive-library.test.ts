@@ -47,3 +47,18 @@ describe('library interchange through the MochaMix DB', () => {
     expect(nml.tracks[0]!.cues.some((c) => c.kind === 'hotcue' && c.label === 'Drop')).toBe(true);
   });
 });
+
+describe('Open Library JSON through the DB', () => {
+  it('DB → mochamix-json → DB keeps cues, grid and playlists', () => {
+    const a = new LibraryDb(':memory:');
+    importInterop(a, parseRekordboxXml(XML), SR);
+    const json = writeLibraryFile(exportInterop(a, SR), 'mochamix-json');
+    const b = new LibraryDb(':memory:');
+    const s = importInterop(b, parseLibraryFile('lib.mochamix.json', new TextEncoder().encode(json), '/'), SR);
+    expect(s.tracks).toBe(1);
+    const t = b.queryTracks()[0]!;
+    expect(t.bpm).toBe(122);
+    expect(b.getCues(t.id).find((c) => c.type === 1)?.label).toBe('Drop');
+    expect(b.listPlaylists().map((p) => p.name)).toContain('Friday');
+  });
+});

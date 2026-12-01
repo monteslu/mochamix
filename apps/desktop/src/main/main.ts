@@ -619,7 +619,7 @@ ipcMain.handle('library:importFile', async (_e, sampleRate: number) => {
     title: 'Import a DJ library or playlist',
     properties: ['openFile', 'multiSelections'],
     filters: [
-      { name: 'DJ libraries & playlists', extensions: ['xml', 'nml', 'm3u', 'm3u8', 'csv', 'crate'] },
+      { name: 'DJ libraries & playlists', extensions: ['xml', 'nml', 'm3u', 'm3u8', 'csv', 'crate', 'json'] },
       { name: 'All files', extensions: ['*'] },
     ],
   });
@@ -637,7 +637,7 @@ ipcMain.handle('library:importFile', async (_e, sampleRate: number) => {
 ipcMain.handle(
   'library:exportFile',
   async (_e, format: ExportFormat, sampleRate: number, scope?: { playlistId?: number; crateId?: number }) => {
-    const ext = { 'rekordbox-xml': 'xml', 'traktor-nml': 'nml', m3u: 'm3u8', csv: 'csv' }[format];
+    const ext = { 'rekordbox-xml': 'xml', 'traktor-nml': 'nml', m3u: 'm3u8', csv: 'csv', 'mochamix-json': 'mochamix.json' }[format];
     const r = await dialog.showSaveDialog({
       title: 'Export library',
       defaultPath: join(app.getPath('documents'), `mochamix-${format}.${ext}`),

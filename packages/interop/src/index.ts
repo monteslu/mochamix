@@ -38,3 +38,11 @@ export {
 } from './csv.js';
 export { detectFormat, type InteropFormat } from './detect.js';
 export * from './rekordbox-usb/index.js';
+export {
+  writeOpenLibrary,
+  parseOpenLibrary,
+  OpenLibraryError,
+  OPEN_LIBRARY_FORMAT,
+  OPEN_LIBRARY_VERSION,
+  type OpenLibraryFile,
+} from './open-library.js';
