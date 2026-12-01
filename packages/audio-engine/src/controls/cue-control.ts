@@ -20,6 +20,15 @@ import {
   hotcueEnabledKey,
   hotcuePositionKey,
   hotcueSetKey,
+  hotcueColorKey,
+  hotcueTypeKey,
+  hotcueEndPositionKey,
+  hotcueSetLoopKey,
+  hotcueDefaultColor,
+  HOTCUE_TYPE_CUE,
+  HOTCUE_TYPE_LOOP,
+  HOTCUE_TYPE_NONE,
+  MarkerKeys,
   MAX_HOTCUES,
   type ControlBus,
   type Group,
@@ -42,6 +51,10 @@ export interface CueControlDeps {
   isScratching?: () => boolean;
   /** Snap a frame to the beat grid when quantize is on (identity otherwise). */
   quantize?: (frame: number) => number;
+  /** Set + enable/disable a loop region (saved-loop hotcues). */
+  setLoop?: (start: number, end: number, enabled: boolean) => void;
+  /** Frames per beat at the track's file BPM (for a setloop with no active loop). */
+  framesPerBeat?: () => number;
 }
 
 export class CueControl {
@@ -153,25 +166,91 @@ export class CueControl {
       }),
     );
 
-    // Hotcues.
+    // Hotcues (cue points and Mixxx 2.5 saved loops).
     for (let n = 1; n <= MAX_HOTCUES; n++) {
       const posKey = hotcuePositionKey(n);
       const enKey = hotcueEnabledKey(n);
-      this.on(hotcueSetKey(n), () => {
-        bus.set(group, posKey, this.snap(deps.positionFrames()));
+      const colorKey = hotcueColorKey(n);
+      const typeKey = hotcueTypeKey(n);
+      const endKey = hotcueEndPositionKey(n);
+      const store = (pos: number, type: number, end: number) => {
+        bus.set(group, posKey, pos);
+        bus.set(group, typeKey, type);
+        bus.set(group, endKey, end);
+        if (!bus.get(group, colorKey)) bus.set(group, colorKey, hotcueDefaultColor(n));
         bus.set(group, enKey, 1);
+      };
+      this.on(hotcueSetKey(n), () => {
+        store(this.snap(deps.positionFrames()), HOTCUE_TYPE_CUE, -1);
+      });
+      this.on(hotcueSetLoopKey(n), () => {
+        // Save the active loop; with no loop, save a beatloop_size loop from here.
+        const ls = bus.get(group, DeckKeys.loopStartPosition);
+        const le = bus.get(group, DeckKeys.loopEndPosition);
+        if (ls >= 0 && le > ls) {
+          store(ls, HOTCUE_TYPE_LOOP, le);
+          return;
+        }
+        const fpb = deps.framesPerBeat?.() ?? 0;
+        if (fpb <= 0) return;
+        const start = this.snap(deps.positionFrames());
+        const beats = bus.get(group, DeckKeys.beatloopSize) || 4;
+        store(start, HOTCUE_TYPE_LOOP, start + fpb * beats);
       });
       this.on(hotcueActivateKey(n), () => {
         const pos = bus.get(group, posKey);
-        if (pos >= 0) {
-          deps.seekFrames(pos);
+        if (pos < 0) return;
+        const end = bus.get(group, endKey);
+        if (bus.get(group, typeKey) === HOTCUE_TYPE_LOOP && end > pos && deps.setLoop) {
+          // Saved loop: jump to its start and engage it (Mixxx: activate = loop on).
+          deps.setLoop(pos, end, true);
         }
+        deps.seekFrames(pos);
       });
       this.on(hotcueClearKey(n), () => {
         bus.set(group, posKey, -1);
         bus.set(group, enKey, 0);
+        bus.set(group, typeKey, HOTCUE_TYPE_NONE);
+        bus.set(group, endKey, -1);
+        bus.set(group, colorKey, 0);
       });
     }
+
+    // Intro/outro markers: set (snapped) / clear / activate (jump).
+    const markers: Array<[string, string, string, string]> = [
+      [MarkerKeys.introStartPosition, MarkerKeys.introStartSet, MarkerKeys.introStartClear, MarkerKeys.introStartActivate],
+      [MarkerKeys.introEndPosition, MarkerKeys.introEndSet, MarkerKeys.introEndClear, MarkerKeys.introEndActivate],
+      [MarkerKeys.outroStartPosition, MarkerKeys.outroStartSet, MarkerKeys.outroStartClear, MarkerKeys.outroStartActivate],
+      [MarkerKeys.outroEndPosition, MarkerKeys.outroEndSet, MarkerKeys.outroEndClear, MarkerKeys.outroEndActivate],
+    ];
+    for (const [pos, set, clear, activate] of markers) {
+      this.on(set, () => bus.set(group, pos, this.snap(deps.positionFrames())));
+      this.on(clear, () => bus.set(group, pos, -1));
+      this.on(activate, () => {
+        const p = bus.get(group, pos);
+        if (p >= 0) deps.seekFrames(p);
+      });
+    }
+  }
+
+  /** Reset every per-track cue (hotcues, saved loops, markers, main cue) for a new load. */
+  static resetForLoad(bus: ControlBus, group: Group): void {
+    for (let n = 1; n <= MAX_HOTCUES; n++) {
+      bus.set(group, hotcuePositionKey(n), -1);
+      bus.set(group, hotcueEnabledKey(n), 0);
+      bus.set(group, hotcueTypeKey(n), HOTCUE_TYPE_NONE);
+      bus.set(group, hotcueEndPositionKey(n), -1);
+      bus.set(group, hotcueColorKey(n), 0);
+    }
+    for (const k of [
+      MarkerKeys.introStartPosition,
+      MarkerKeys.introEndPosition,
+      MarkerKeys.outroStartPosition,
+      MarkerKeys.outroEndPosition,
+    ]) {
+      bus.set(group, k, -1);
+    }
+    bus.set(group, DeckKeys.cuePoint, 0);
   }
 
   /** Set the main cue point to the current (snapped) play position. */

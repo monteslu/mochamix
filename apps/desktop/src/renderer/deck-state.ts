@@ -29,6 +29,8 @@ export interface DeckTrackState {
   /** Library row id of the loaded track (null if loaded outside the library, e.g. a raw
    *  file drop). Lets a deck-side BPM edit persist back to the DB. */
   libraryId: number | null;
+  /** Hotcue labels by slot (0-based), restored from the library (cue-persistence). */
+  hotcueLabels: ReadonlyArray<string | null>;
 }
 
 const empty: DeckTrackState = {
@@ -43,6 +45,7 @@ const empty: DeckTrackState = {
   key: null,
   coverUrl: null,
   libraryId: null,
+  hotcueLabels: [],
 };
 
 const state: DeckTrackState[] = [empty, empty, empty, empty];

@@ -332,8 +332,49 @@ export function hotcueEnabledKey(n: number): Key {
   return `hotcue_${n}_enabled`; // 1 if set
 }
 export function hotcueColorKey(n: number): Key {
-  return `hotcue_${n}_color`;
+  return `hotcue_${n}_color`; // 0xRRGGBB; 0 = unset (a default is assigned on set)
 }
+/** Mixxx 2.5 saved loops: a hotcue's type (HOTCUE_TYPE_*) and loop end (frames). */
+export function hotcueTypeKey(n: number): Key {
+  return `hotcue_${n}_type`;
+}
+export function hotcueEndPositionKey(n: number): Key {
+  return `hotcue_${n}_endposition`; // frames; -1 = not a loop
+}
+/** Save the active loop (or a beatloop_size loop from here) as saved-loop hotcue N. */
+export function hotcueSetLoopKey(n: number): Key {
+  return `hotcue_${n}_setloop`;
+}
+/** Hotcue types (match the DB CueType values: 1 = cue, 4 = loop). */
+export const HOTCUE_TYPE_NONE = 0;
+export const HOTCUE_TYPE_CUE = 1;
+export const HOTCUE_TYPE_LOOP = 4;
+/** Default hotcue colors by slot (0xRRGGBB), cycled every 8 slots. */
+export const HOTCUE_DEFAULT_COLORS = [
+  0xff5a5a, 0xffb84d, 0x4ade80, 0x37b6ff, 0xa78bfa, 0xf472b6, 0x42d4f4, 0xf2f2ff,
+] as const;
+export function hotcueDefaultColor(n: number): number {
+  return HOTCUE_DEFAULT_COLORS[(n - 1) % HOTCUE_DEFAULT_COLORS.length]!;
+}
+/** Intro/outro markers (Mixxx names). Positions in frames; -1 = unset. */
+export const MarkerKeys = {
+  introStartPosition: 'intro_start_position',
+  introEndPosition: 'intro_end_position',
+  outroStartPosition: 'outro_start_position',
+  outroEndPosition: 'outro_end_position',
+  introStartSet: 'intro_start_set',
+  introEndSet: 'intro_end_set',
+  outroStartSet: 'outro_start_set',
+  outroEndSet: 'outro_end_set',
+  introStartClear: 'intro_start_clear',
+  introEndClear: 'intro_end_clear',
+  outroStartClear: 'outro_start_clear',
+  outroEndClear: 'outro_end_clear',
+  introStartActivate: 'intro_start_activate',
+  introEndActivate: 'intro_end_activate',
+  outroStartActivate: 'outro_start_activate',
+  outroEndActivate: 'outro_end_activate',
+} as const;
 
 /** Beatloop toggle key for a given size (Mixxx `beatloop_X_toggle`). */
 export function beatloopToggleKey(size: number): Key {

@@ -32,6 +32,10 @@ import {
   hotcueClearKey,
   hotcueEnabledKey,
   hotcueColorKey,
+  hotcueTypeKey,
+  hotcueEndPositionKey,
+  hotcueSetLoopKey,
+  MarkerKeys,
   beatloopToggleKey,
   beatloopActivateKey,
 } from './keys.js';
@@ -188,6 +192,7 @@ function deckControls(g: string): ControlDef[] {
     { group: g, key: DeckKeys.beatsAdjustSlower, default: 0 },
 
     ...hotcueControls(g),
+    ...markerControls(g),
     ...beatloopControls(g),
   ];
 }
@@ -203,9 +208,20 @@ function hotcueControls(g: Group): ControlDef[] {
       { group: g, key: hotcueClearKey(n), default: 0 },
       { group: g, key: hotcueEnabledKey(n), default: 0 },
       { group: g, key: hotcueColorKey(n), default: 0 },
+      { group: g, key: hotcueTypeKey(n), default: 0 },
+      { group: g, key: hotcueEndPositionKey(n), default: -1 },
+      { group: g, key: hotcueSetLoopKey(n), default: 0 },
     );
   }
   return defs;
+}
+
+function markerControls(g: Group): ControlDef[] {
+  return Object.values(MarkerKeys).map((key) => ({
+    group: g,
+    key,
+    default: key.endsWith('_position') ? -1 : 0,
+  }));
 }
 
 /** Beatloop toggle/activate controls for each size. */

@@ -15,6 +15,10 @@ import {
   hotcueClearKey,
   hotcueEnabledKey,
   hotcueSetKey,
+  hotcueSetLoopKey,
+  hotcueColorKey,
+  hotcueTypeKey,
+  HOTCUE_TYPE_LOOP,
   beatloopActivateKey,
   type ControlBus,
   type Group,
@@ -38,6 +42,48 @@ export interface PadSpec {
   press: (bus: ControlBus) => void;
   /** Optional shift-press (e.g. clear hotcue, solo stem). */
   shift?: (bus: ControlBus) => void;
+  /** Optional alt/option-press (e.g. save a loop on a hotcue pad). */
+  alt?: (bus: ControlBus) => void;
+  /** Live accent color from the bus (overrides `color`). */
+  colorOf?: (bus: ControlBus) => string | undefined;
+  /** Live label (e.g. a hotcue's stored name); `labels` = the deck's hotcue labels. */
+  labelOf?: (bus: ControlBus, labels: ReadonlyArray<string | null>) => string;
+  /** Right-click menu (structurally compatible with ContextMenu's MenuItem). */
+  menu?: (bus: ControlBus, actions: PadActions) => PadMenuItem[];
+}
+
+export interface PadMenuItem {
+  label?: string;
+  onClick?: () => void;
+  items?: PadMenuItem[];
+  separator?: boolean;
+  disabled?: boolean;
+  icon?: string;
+}
+
+/** UI-side actions a pad menu can request (they need React: prompts, persistence). */
+export interface PadActions {
+  renameHotcue: (hotcueIndex: number) => void;
+}
+
+/** Hotcue color palette (Serato/rekordbox-like 16 colors), 0xRRGGBB. */
+export const HOTCUE_PALETTE: Array<{ name: string; rgb: number }> = [
+  { name: 'Red', rgb: 0xff5a5a },
+  { name: 'Orange', rgb: 0xffb84d },
+  { name: 'Yellow', rgb: 0xf5e04b },
+  { name: 'Green', rgb: 0x4ade80 },
+  { name: 'Teal', rgb: 0x2dd4bf },
+  { name: 'Cyan', rgb: 0x42d4f4 },
+  { name: 'Blue', rgb: 0x37b6ff },
+  { name: 'Indigo', rgb: 0x6c7cff },
+  { name: 'Purple', rgb: 0xa78bfa },
+  { name: 'Magenta', rgb: 0xe879f9 },
+  { name: 'Pink', rgb: 0xf472b6 },
+  { name: 'White', rgb: 0xf2f2ff },
+];
+
+export function rgbToCss(rgb: number): string {
+  return `#${(rgb & 0xffffff).toString(16).padStart(6, '0')}`;
 }
 
 export interface PadMode {
@@ -112,25 +158,57 @@ const stemsMode: PadMode = {
   },
 };
 
-/** Hot Cue mode: 8 pads. Press empty = set, press set = jump, shift = clear. */
+/** Hot Cue mode: 8 pads. Press empty = set, press set = jump (a saved loop engages),
+ *  alt = save a loop, shift = clear, right-click = rename / color / save loop / clear. */
 const hotcueMode: PadMode = {
   id: 'hotcue',
   label: 'CUES',
-  hint: 'Hot Cues — set / jump to 8 cue points (shift-click a pad to clear)',
+  hint: 'Hot Cues — set / jump to 8 cue points (alt-click saves a loop, shift-click clears, right-click to rename or recolor)',
   pads: (d) => {
     const g = deckGroup(d + 1);
     return Array.from({ length: 8 }, (_, i): PadSpec => {
       const n = i + 1;
+      const isSet = (bus: ControlBus) => bus.get(g, hotcueEnabledKey(n)) > 0.5;
+      const isLoop = (bus: ControlBus) => bus.get(g, hotcueTypeKey(n)) === HOTCUE_TYPE_LOOP;
       return {
         label: String(n),
-        title: `Hot cue ${n} — click an empty pad to SET a cue here; click a set pad to JUMP to it; shift-click to CLEAR`,
-        watch: [{ group: g, key: hotcueEnabledKey(n) }],
-        isActive: (bus) => bus.get(g, hotcueEnabledKey(n)) > 0.5,
+        title: `Hot cue ${n} — click an empty pad to SET a cue here (alt-click saves a LOOP); click a set pad to JUMP; shift-click to CLEAR; right-click to rename or recolor`,
+        watch: [
+          { group: g, key: hotcueEnabledKey(n) },
+          { group: g, key: hotcueColorKey(n) },
+          { group: g, key: hotcueTypeKey(n) },
+        ],
+        isActive: isSet,
+        colorOf: (bus) => {
+          const c = bus.get(g, hotcueColorKey(n));
+          return isSet(bus) && c ? rgbToCss(c) : undefined;
+        },
+        labelOf: (bus, labels) => {
+          const name = labels[i];
+          const loop = isSet(bus) && isLoop(bus) ? '⟳ ' : '';
+          return name ? `${loop}${name}` : `${loop}${n}`;
+        },
         press: (bus) =>
-          bus.get(g, hotcueEnabledKey(n)) > 0.5
-            ? bus.set(g, hotcueActivateKey(n), 1)
-            : bus.set(g, hotcueSetKey(n), 1),
+          isSet(bus) ? bus.set(g, hotcueActivateKey(n), 1) : bus.set(g, hotcueSetKey(n), 1),
+        alt: (bus) => bus.set(g, hotcueSetLoopKey(n), 1),
         shift: (bus) => bus.set(g, hotcueClearKey(n), 1),
+        menu: (bus, actions) => [
+          { label: isSet(bus) ? 'Move cue here' : 'Set cue here', onClick: () => bus.set(g, hotcueSetKey(n), 1) },
+          { label: 'Save loop here', icon: '⟳', onClick: () => bus.set(g, hotcueSetLoopKey(n), 1) },
+          { separator: true },
+          { label: 'Rename…', disabled: !isSet(bus), onClick: () => actions.renameHotcue(i) },
+          {
+            label: 'Color',
+            disabled: !isSet(bus),
+            items: HOTCUE_PALETTE.map((p) => ({
+              label: p.name,
+              icon: '●',
+              onClick: () => bus.set(g, hotcueColorKey(n), p.rgb),
+            })),
+          },
+          { separator: true },
+          { label: 'Clear', disabled: !isSet(bus), onClick: () => bus.set(g, hotcueClearKey(n), 1) },
+        ],
       };
     });
   },

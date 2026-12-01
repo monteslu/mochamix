@@ -1,5 +1,24 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { ControlBus, standardControls, deck as deckGroup, DeckKeys } from '@dj/control-bus';
+import {
+  ControlBus,
+  standardControls,
+  deck as deckGroup,
+  DeckKeys,
+  hotcueSetKey,
+  hotcueSetLoopKey,
+  hotcueActivateKey,
+  hotcueClearKey,
+  hotcueColorKey,
+  hotcueTypeKey,
+  hotcueEndPositionKey,
+  hotcuePositionKey,
+  hotcueEnabledKey,
+  hotcueDefaultColor,
+  HOTCUE_TYPE_CUE,
+  HOTCUE_TYPE_LOOP,
+  HOTCUE_TYPE_NONE,
+  MarkerKeys,
+} from '@dj/control-bus';
 import { CueControl } from './cue-control.js';
 
 // Regression: "CUE buttons aren't doing anything." The button sets cue_set /
@@ -158,5 +177,105 @@ describe('CueControl', () => {
       s.bus.set(s.g, DeckKeys.cuePreview, 0); // release
       expect(s.bus.get(s.g, DeckKeys.play)).toBe(0);
     });
+  });
+});
+
+describe('CueControl: hotcue colors, saved loops, markers', () => {
+  function setupLoops() {
+    const bus = new ControlBus();
+    for (const c of standardControls(2)) bus.define(c);
+    const g = deckGroup(1);
+    let position = 48000;
+    const loops: Array<[number, number, boolean]> = [];
+    const seeks: number[] = [];
+    new CueControl({
+      bus,
+      group: g,
+      positionFrames: () => position,
+      seekFrames: (f) => {
+        seeks.push(f);
+        position = f;
+      },
+      stop: () => {},
+      setLoop: (s, e, en) => loops.push([s, e, en]),
+      framesPerBeat: () => 24000, // 120 BPM @ 48k
+    });
+    return { bus, g, loops, seeks, setPos: (f: number) => (position = f) };
+  }
+
+  it('hotcue_N_set assigns a default slot color and type=cue', () => {
+    const { bus, g } = setupLoops();
+    bus.set(g, hotcueSetKey(2), 1);
+    expect(bus.get(g, hotcueColorKey(2))).toBe(hotcueDefaultColor(2));
+    expect(bus.get(g, hotcueTypeKey(2))).toBe(HOTCUE_TYPE_CUE);
+    expect(bus.get(g, hotcueEndPositionKey(2))).toBe(-1);
+  });
+
+  it('a user color survives re-setting the hotcue', () => {
+    const { bus, g } = setupLoops();
+    bus.set(g, hotcueColorKey(1), 0x123456);
+    bus.set(g, hotcueSetKey(1), 1);
+    expect(bus.get(g, hotcueColorKey(1))).toBe(0x123456);
+  });
+
+  it('setloop saves the active loop as a saved-loop hotcue', () => {
+    const { bus, g } = setupLoops();
+    bus.set(g, DeckKeys.loopStartPosition, 1000);
+    bus.set(g, DeckKeys.loopEndPosition, 5000);
+    bus.set(g, hotcueSetLoopKey(3), 1);
+    expect(bus.get(g, hotcuePositionKey(3))).toBe(1000);
+    expect(bus.get(g, hotcueEndPositionKey(3))).toBe(5000);
+    expect(bus.get(g, hotcueTypeKey(3))).toBe(HOTCUE_TYPE_LOOP);
+  });
+
+  it('setloop with no active loop saves a beatloop_size loop from the position', () => {
+    const { bus, g } = setupLoops();
+    bus.set(g, DeckKeys.beatloopSize, 2);
+    bus.set(g, hotcueSetLoopKey(1), 1);
+    expect(bus.get(g, hotcuePositionKey(1))).toBe(48000);
+    expect(bus.get(g, hotcueEndPositionKey(1))).toBe(48000 + 2 * 24000);
+  });
+
+  it('activating a saved loop engages the loop and jumps to its start', () => {
+    const { bus, g, loops, seeks } = setupLoops();
+    bus.set(g, DeckKeys.loopStartPosition, 1000);
+    bus.set(g, DeckKeys.loopEndPosition, 5000);
+    bus.set(g, hotcueSetLoopKey(4), 1);
+    bus.set(g, hotcueActivateKey(4), 1);
+    expect(loops).toContainEqual([1000, 5000, true]);
+    expect(seeks.at(-1)).toBe(1000);
+  });
+
+  it('clear wipes position, type, end and color', () => {
+    const { bus, g } = setupLoops();
+    bus.set(g, hotcueSetKey(1), 1);
+    bus.set(g, hotcueClearKey(1), 1);
+    expect(bus.get(g, hotcuePositionKey(1))).toBe(-1);
+    expect(bus.get(g, hotcueTypeKey(1))).toBe(HOTCUE_TYPE_NONE);
+    expect(bus.get(g, hotcueColorKey(1))).toBe(0);
+  });
+
+  it('intro/outro markers set, jump and clear', () => {
+    const { bus, g, seeks, setPos } = setupLoops();
+    setPos(7777);
+    bus.set(g, MarkerKeys.outroStartSet, 1);
+    expect(bus.get(g, MarkerKeys.outroStartPosition)).toBe(7777);
+    setPos(0);
+    bus.set(g, MarkerKeys.outroStartActivate, 1);
+    expect(seeks.at(-1)).toBe(7777);
+    bus.set(g, MarkerKeys.outroStartClear, 1);
+    expect(bus.get(g, MarkerKeys.outroStartPosition)).toBe(-1);
+  });
+
+  it('resetForLoad clears every per-track cue', () => {
+    const { bus, g } = setupLoops();
+    bus.set(g, hotcueSetKey(5), 1);
+    bus.set(g, MarkerKeys.introStartSet, 1);
+    bus.set(g, DeckKeys.cuePoint, 999);
+    CueControl.resetForLoad(bus, g);
+    expect(bus.get(g, hotcuePositionKey(5))).toBe(-1);
+    expect(bus.get(g, hotcueEnabledKey(5))).toBe(0);
+    expect(bus.get(g, MarkerKeys.introStartPosition)).toBe(-1);
+    expect(bus.get(g, DeckKeys.cuePoint)).toBe(0);
   });
 });

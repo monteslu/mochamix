@@ -10,7 +10,8 @@ import { readdir, stat, access } from 'node:fs/promises';
 import { join, extname, basename, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { parseFile } from 'music-metadata';
-import { LibraryDb, type TrackRow, type QueryOptions } from '@dj/db';
+import { LibraryDb, type TrackRow, type QueryOptions, type CueType } from '@dj/db';
+import type { StoredCue } from '../shared/ipc.js';
 
 const AUDIO_EXTS = new Set([
   '.mp3',
@@ -304,6 +305,24 @@ export class LibraryService {
 
   getDownbeats(trackId: number): Uint8Array | null {
     return this.db.getDownbeats(trackId);
+  }
+
+  getCues(trackId: number): StoredCue[] {
+    return this.db.getCues(trackId).map((c) => ({
+      type: c.type,
+      position: c.position,
+      length: c.length,
+      hotcue: c.hotcue,
+      label: c.label,
+      color: c.color,
+    }));
+  }
+
+  setCues(trackId: number, cues: StoredCue[]): void {
+    this.db.setCues(
+      trackId,
+      cues.map((c) => ({ ...c, type: c.type as CueType })),
+    );
   }
 
   unanalyzedTrackIds(limit?: number): number[] {

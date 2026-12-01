@@ -23,6 +23,7 @@ import { existsSync, cpSync, renameSync, writeFileSync, statSync } from 'node:fs
 import { dirname, join, normalize, basename, extname } from 'node:path';
 import { LibraryService } from './library-service.js';
 import type { QueryOptions } from '@dj/db';
+import type { StoredCue } from '../shared/ipc.js';
 import { isWebGpuPath, resolveWebGpuPath, ensureModel } from '@dj/stems/asset-server';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -536,6 +537,8 @@ ipcMain.handle(
 );
 ipcMain.handle('library:waveform', (_e, id: number) => getLibrary().getWaveform(id));
 ipcMain.handle('library:downbeats', (_e, id: number) => getLibrary().getDownbeats(id));
+ipcMain.handle('library:getCues', (_e, id: number) => getLibrary().getCues(id));
+ipcMain.handle('library:setCues', (_e, id: number, cues: StoredCue[]) => getLibrary().setCues(id, cues));
 ipcMain.handle('library:stemWaveforms', (_e, id: number) => getLibrary().db.getStemWaveforms(id));
 ipcMain.handle('library:setStemWaveforms', (_e, id: number, blob: Uint8Array) =>
   getLibrary().db.setStemWaveforms(id, blob),

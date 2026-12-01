@@ -8,7 +8,7 @@
  * generator, so the UI has real data to render without any Node/filesystem.
  */
 
-import type { DjApi, LibTrack, LibQuery, LoadedFile, ScanSummary, ScanProgress } from '../shared/ipc.js';
+import type { DjApi, LibTrack, LibQuery, LoadedFile, ScanSummary, ScanProgress, StoredCue } from '../shared/ipc.js';
 
 // A handful of fake library rows so the list + previews have something to show.
 function track(
@@ -26,6 +26,9 @@ function track(
 // so the web build + e2e exercise actual decode/analysis/scrolling waveforms. The
 // rest are synthetic. mp3File!=null marks the real ones. Used as the FALLBACK library
 // when the demo manifest isn't present (e.g. Playwright e2e against the dev server).
+/** Web demo cue store (no persistent library): session-only, keyed by track id. */
+const webCues = new Map<number, StoredCue[]>();
+
 const DEMO_TRACKS: Array<LibTrack & { mp3File?: string }> = [
   { ...track(1, 'The Who', "I Can't Explain", '', 'Rock', 0, '', 125), mp3File: "The Who - I Can't Explain.mp3" },
   { ...track(2, 'Bill Withers', "Ain't No Sunshine", '', 'Soul', 0, '', 125), mp3File: 'Bill Withers - Ain\'t No Sunshine.mp3' },
@@ -259,6 +262,11 @@ export function makeBrowserDj(demo?: {
     librarySetAnalysis: async () => {},
     libraryWaveform: async () => null,
     libraryDownbeats: async () => null,
+    // Web demo: no persistent library, so cues live for the session only.
+    libraryGetCues: async (id: number) => webCues.get(id) ?? [],
+    librarySetCues: async (id: number, cues: StoredCue[]) => {
+      webCues.set(id, cues);
+    },
     // Serve the pre-baked stem thumbnail (pregen-demo-thumbnails.mjs) so the demo rows
     // render instantly — no in-browser decode of the 4 stem files on first paint.
     libraryStemWaveforms: async (id: number) => {

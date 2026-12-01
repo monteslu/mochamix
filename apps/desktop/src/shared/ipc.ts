@@ -50,6 +50,18 @@ export interface LibTrack {
   stemsGeneratedAt: number;
 }
 
+/** A stored cue (mirrors @dj/db CueRow minus ids). type: 1 hotcue, 2 main cue, 4 loop,
+ *  6 intro, 7 outro (Mixxx CueType). Positions/length in source frames. */
+export interface StoredCue {
+  type: number;
+  position: number;
+  length: number;
+  /** Hotcue slot, 0-based (-1 for non-hotcue cues). */
+  hotcue: number;
+  label: string | null;
+  color: number | null;
+}
+
 export interface LibQuery {
   search?: string;
   sortColumn?: string;
@@ -136,6 +148,10 @@ export interface DjApi {
   libraryWaveform: (id: number) => Promise<Uint8Array | null>;
   /** Packed Int32 downbeat frames (real measures) for a track, or null. */
   libraryDownbeats: (id: number) => Promise<Uint8Array | null>;
+  /** All stored cues (main cue, hotcues, saved loops, intro/outro) for a track. */
+  libraryGetCues: (id: number) => Promise<StoredCue[]>;
+  /** Replace a track's stored cues. */
+  librarySetCues: (id: number, cues: StoredCue[]) => Promise<void>;
   /** Packed per-stem overview waveforms (colored thumbnail), or null if not computed. */
   libraryStemWaveforms: (id: number) => Promise<Uint8Array | null>;
   /** Persist the packed per-stem overview waveforms for a track. */

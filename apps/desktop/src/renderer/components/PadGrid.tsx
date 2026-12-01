@@ -11,7 +11,11 @@
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import { useDj } from '../dj-context.js';
 import { onFrame } from '../frame-loop.js';
-import { PAD_MODES, type PadSpec } from '../pad-modes.js';
+import { PAD_MODES, type PadSpec, type PadActions } from '../pad-modes.js';
+import { useDeckTrack } from '../deck-state.js';
+import { cuePersistence } from '../cue-persistence.js';
+import { ContextMenu, type ContextMenuState } from './ContextMenu.js';
+import { usePrompt } from './PromptModal.js';
 
 /** Re-render when any of the pad's watched controls change (frame-coalesced), returning the
  * pad's live lit state. */
@@ -39,24 +43,41 @@ function usePadActive(spec: PadSpec): boolean {
     },
     [bus, spec],
   );
-  return useSyncExternalStore(subscribe, () => spec.isActive(bus));
+  // Snapshot = lit state + live color/label inputs, so a recolor/retype re-renders too.
+  const snap = useSyncExternalStore(subscribe, () =>
+    `${spec.isActive(bus) ? 1 : 0}|${spec.colorOf?.(bus) ?? ''}|${spec.labelOf ? spec.labelOf(bus, []) : ''}`,
+  );
+  return snap.startsWith('1');
 }
 
-function Pad({ spec }: { spec: PadSpec }): React.JSX.Element {
+function Pad({
+  spec,
+  deckIndex,
+  onMenu,
+}: {
+  spec: PadSpec;
+  deckIndex: number;
+  onMenu: (e: React.MouseEvent, spec: PadSpec) => void;
+}): React.JSX.Element {
   const { bus } = useDj();
   const active = usePadActive(spec);
+  const { hotcueLabels } = useDeckTrack(deckIndex);
   const onClick = (e: React.MouseEvent) => {
     if (e.shiftKey && spec.shift) spec.shift(bus);
+    else if (e.altKey && spec.alt) spec.alt(bus);
     else spec.press(bus);
   };
+  const color = spec.colorOf?.(bus) ?? spec.color;
+  const label = spec.labelOf ? spec.labelOf(bus, hotcueLabels) : spec.label;
   return (
     <button
       className={`pad ${active ? 'active' : ''}`}
-      style={spec.color ? ({ '--pad': spec.color } as React.CSSProperties) : undefined}
+      style={color ? ({ '--pad': color } as React.CSSProperties) : undefined}
       onClick={onClick}
+      onContextMenu={spec.menu ? (e) => onMenu(e, spec) : undefined}
       title={spec.title}
     >
-      {spec.label}
+      {label}
     </button>
   );
 }
@@ -72,6 +93,25 @@ export function PadGrid({ deckIndex }: { deckIndex: number }): React.JSX.Element
     PAD_MODES.find((m) => !m.available || m.available(bus, deckIndex)) ??
     PAD_MODES[0]!;
   const pads = mode.pads(deckIndex);
+  const [ctx, setCtx] = useState<ContextMenuState | null>(null);
+  const { prompt, modal } = usePrompt();
+  const track = useDeckTrack(deckIndex);
+  const actions: PadActions = {
+    renameHotcue: (i) => {
+      void prompt({
+        title: `Name hot cue ${i + 1}`,
+        initial: track.hotcueLabels[i] ?? '',
+        placeholder: 'e.g. Drop, Vocal in, Breakdown',
+        okLabel: 'Save',
+      }).then((name) => {
+        if (name != null) cuePersistence()?.setLabel(deckIndex, i, name);
+      });
+    },
+  };
+  const onMenu = (e: React.MouseEvent, spec: PadSpec) => {
+    e.preventDefault();
+    setCtx({ x: e.clientX, y: e.clientY, items: spec.menu!(bus, actions) });
+  };
 
   return (
     <div className="pad-grid" aria-label={`Deck ${deckIndex + 1} performance pads`}>
@@ -93,9 +133,11 @@ export function PadGrid({ deckIndex }: { deckIndex: number }): React.JSX.Element
       </div>
       <div className="pads">
         {pads.map((spec, i) => (
-          <Pad key={`${mode.id}-${i}`} spec={spec} />
+          <Pad key={`${mode.id}-${i}`} spec={spec} deckIndex={deckIndex} onMenu={onMenu} />
         ))}
       </div>
+      <ContextMenu state={ctx} onClose={() => setCtx(null)} />
+      {modal}
     </div>
   );
 }

@@ -470,6 +470,11 @@ export class Engine {
       isPlaying: () => this.bus.get(g, DeckKeys.play) > 0.5,
       isScratching: () => this.bus.get(g, DeckKeys.scratching) > 0.5,
       quantize: (frame) => this.quantizeFrame(d, frame),
+      setLoop: (start, end, enabled) => loop.setRegion(start, end, enabled),
+      framesPerBeat: () => {
+        const bpm = this.bus.get(g, DeckKeys.fileBpm);
+        return bpm > 0 ? (60 / bpm) * sampleRate : 0;
+      },
     });
     const loop = new LoopControl({
       bus: this.bus,
@@ -518,9 +523,10 @@ export class Engine {
     this.bus.set(g, DeckKeys.duration, track.frames / track.sampleRate);
     this.bus.set(g, DeckKeys.trackSamples, track.frames);
     this.bus.set(g, DeckKeys.trackLoaded, 1);
-    // Default the cue point to the track start so CUE always has a target (CDJ
-    // behavior). A user CUE-set while stopped overrides it.
-    this.bus.set(g, DeckKeys.cuePoint, 0);
+    // New track: clear the previous track's hotcues/saved loops/markers/loop, and
+    // default the cue point to the track start so CUE always has a target (CDJ
+    // behavior). Stored cues are re-applied by the app after load.
+    this.resetTrackCues(d);
     this.bus.set(g, DeckKeys.playPosition, 0);
     if (track.bpm) {
       this.bus.set(g, DeckKeys.fileBpm, track.bpm);
@@ -554,7 +560,7 @@ export class Engine {
     this.bus.set(g, DeckKeys.trackSamples, first.frames);
     this.bus.set(g, DeckKeys.trackLoaded, 1);
     this.bus.set(g, DeckKeys.hasStems, 1);
-    this.bus.set(g, DeckKeys.cuePoint, 0);
+    this.resetTrackCues(d);
     this.bus.set(g, DeckKeys.playPosition, 0);
     // reset stem gains to full on load
     this.bus.set(g, DeckKeys.stemGain0, 1);
@@ -562,6 +568,12 @@ export class Engine {
     this.bus.set(g, DeckKeys.stemGain2, 1);
     this.bus.set(g, DeckKeys.stemGain3, 1);
     if (meta?.bpm) this.bus.set(g, DeckKeys.fileBpm, meta.bpm);
+  }
+
+  private resetTrackCues(d: number): void {
+    const g = deckGroup(d + 1);
+    CueControl.resetForLoad(this.bus, g);
+    this.loopControls[d]?.setRegion(-1, -1, false);
   }
 
   /** Eject a deck. */

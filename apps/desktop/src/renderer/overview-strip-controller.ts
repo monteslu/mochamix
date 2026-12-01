@@ -12,12 +12,13 @@ import {
   DeckKeys,
   hotcuePositionKey,
   hotcueEnabledKey,
+  hotcueColorKey,
+  hotcueDefaultColor,
   type ControlBus,
 } from '@dj/control-bus';
 import { getDeckTrack } from './deck-state.js';
 import { onFrame } from './frame-loop.js';
 
-const HOTCUE_COLORS = ['#ff5a5a', '#ffb84d', '#4ade80', '#37b6ff', '#a78bfa', '#f472b6', '#42d4f4', '#f2f2ff'];
 
 /** Collect enabled hotcue markers (fraction + color) for a deck. Pure-ish read. */
 export function collectHotcueMarkers(
@@ -29,7 +30,8 @@ export function collectHotcueMarkers(
   for (let n = 1; n <= 8; n++) {
     if (bus.get(group, hotcueEnabledKey(n)) > 0.5) {
       const p = bus.get(group, hotcuePositionKey(n));
-      if (p >= 0) markers.push({ fraction: p / frames, color: HOTCUE_COLORS[(n - 1) % 8]! });
+      const rgb = bus.get(group, hotcueColorKey(n)) || hotcueDefaultColor(n);
+      if (p >= 0) markers.push({ fraction: p / frames, color: `#${rgb.toString(16).padStart(6, '0')}` });
     }
   }
   return markers;

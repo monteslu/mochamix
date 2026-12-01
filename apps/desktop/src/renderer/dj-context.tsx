@@ -7,6 +7,7 @@
  * useControl (the analog of a Mixxx skin <Connection> / QmlControlProxy).
  */
 
+import { initCuePersistence } from './cue-persistence.js';
 import {
   createContext,
   useContext,
@@ -34,7 +35,7 @@ import { loadTrackToDeck } from './track-loader.js';
 export const NUM_DECKS = 2;
 // 2 decks each carry 36 hotcues × 6 keys + loops + beatloops, so the surface is
 // large. 2048 Float64 slots = 16KB; trivially cheap, with ample headroom.
-const SAB_CAPACITY = 2048;
+const SAB_CAPACITY = 4096;
 
 export interface DjRuntime {
   bus: ControlBus;
@@ -113,6 +114,11 @@ function buildRuntime(): {
   const workletUrl = new URL('./worklets/engine.worklet.js', document.baseURI);
 
   const engine = new Engine({ bus, numDecks: NUM_DECKS, workletUrl });
+  // Hotcues / saved loops / main cue / intro-outro persist per library track.
+  initCuePersistence(bus, NUM_DECKS, {
+    get: (id) => window.dj.libraryGetCues(id),
+    set: (id, cues) => window.dj.librarySetCues(id, cues),
+  });
   const analysis = new AnalysisService();
   const analysisQueue = new AnalysisQueue(engine, analysis);
   const stemQueue = new StemQueue(() =>

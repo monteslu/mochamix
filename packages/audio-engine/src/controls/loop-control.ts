@@ -180,6 +180,13 @@ export class LoopControl {
     return this.deps.bus.get(this.deps.group, DeckKeys.loopEnabled) > 0.5;
   }
 
+  /** Set the loop region and enable/disable it (saved loops, load reset). -1 clears. */
+  setRegion(start: number, end: number, enabled: boolean): void {
+    this.deps.bus.set(this.deps.group, DeckKeys.loopStartPosition, start);
+    this.deps.bus.set(this.deps.group, DeckKeys.loopEndPosition, end);
+    this.setEnabled(enabled && start >= 0 && end > start);
+  }
+
   private setStart(frame: number): void {
     this.deps.bus.set(this.deps.group, DeckKeys.loopStartPosition, frame);
   }
