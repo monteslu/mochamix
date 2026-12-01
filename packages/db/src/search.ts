@@ -42,6 +42,9 @@ const TEXT_FIELDS: Record<string, string> = {
   lo: 't.location',
   directory: 't.directory',
   dir: 't.directory',
+  // lyrics text (stored as JSON lines; a word match is a lyrics match)
+  lyrics: 'lyrics',
+  ly: 'lyrics',
 };
 
 const NUMERIC_FIELDS: Record<string, string> = {

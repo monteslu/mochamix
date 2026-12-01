@@ -6,10 +6,11 @@
  * It runs in the main process (Node) because better-sqlite3 + fs live there.
  */
 
-import { readdir, stat, access } from 'node:fs/promises';
+import { readdir, stat, access, readFile } from 'node:fs/promises';
 import { join, extname, basename, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { parseFile } from 'music-metadata';
+import { parseLrc, looksLikeLrc, type Lyrics } from '../shared/lyrics.js';
 import { LibraryDb, type TrackRow, type QueryOptions, type CueType } from '@dj/db';
 import type { StoredCue } from '../shared/ipc.js';
 
@@ -309,6 +310,58 @@ export class LibraryService {
 
   getDownbeats(trackId: number): Uint8Array | null {
     return this.db.getDownbeats(trackId);
+  }
+
+  /**
+   * A track's synced lyrics: stored ones, else (first time) a `.lrc` next to the file,
+   * else synced / LRC lyrics embedded in its tags. The lookup result is stored (including
+   * "none") so it runs once per track. Plain unsynced lyrics are not used: without times
+   * they cannot follow the music.
+   */
+  async lyrics(trackId: number): Promise<Lyrics | null> {
+    const stored = this.db.getLyrics(trackId);
+    if (stored !== null) return stored ? (JSON.parse(stored) as Lyrics) : null;
+    const path = this.db.getTrack(trackId)?.location;
+    let found: Lyrics | null = null;
+    if (path) {
+      const base = join(dirname(path), basename(path, extname(path)).replace(/\.stem$/i, ''));
+      for (const ext of ['.lrc', '.LRC']) {
+        try {
+          const lines = parseLrc(await readFile(base + ext, 'utf8'));
+          if (lines.length) {
+            found = { source: 'lrc', lines };
+            break;
+          }
+        } catch {
+          /* no sidecar */
+        }
+      }
+      if (!found) {
+        try {
+          const meta = await parseFile(path, { skipCovers: true });
+          for (const tag of meta.common.lyrics ?? []) {
+            const synced = (tag.syncText ?? []).filter((x) => x.timestamp != null);
+            if (synced.length) {
+              found = { source: 'tag', lines: synced.map((x) => ({ t: x.timestamp! / 1000, text: x.text.trim() })) };
+              break;
+            }
+            if (tag.text && looksLikeLrc(tag.text)) {
+              found = { source: 'tag', lines: parseLrc(tag.text) };
+              break;
+            }
+          }
+        } catch {
+          /* unreadable tags */
+        }
+      }
+    }
+    this.db.setLyrics(trackId, found ? JSON.stringify(found) : '');
+    return found;
+  }
+
+  /** Store lyrics (e.g. a transcription); null clears them so the next lookup re-runs. */
+  setLyrics(trackId: number, l: Lyrics | null): void {
+    this.db.setLyrics(trackId, l ? JSON.stringify(l) : '');
   }
 
   getCues(trackId: number): StoredCue[] {

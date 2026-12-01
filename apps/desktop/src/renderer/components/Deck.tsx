@@ -14,6 +14,7 @@ import { KeyShift } from './KeyShift.js';
 import { ContextMenu, type ContextMenuState } from './ContextMenu.js';
 import { applyAutoCues } from '../auto-cues.js';
 import { useDeckTrack } from '../deck-state.js';
+import { LyricStrip } from './LyricStrip.js';
 import { loadTrackToDeck } from '../track-loader.js';
 
 interface Props {
@@ -269,6 +270,7 @@ export function Deck({ deckIndex, side = 'left', compact = false, slim = false }
       </div>
 
       <OverviewStrip deckIndex={deckIndex} />
+      <LyricStrip deckIndex={deckIndex} libraryId={deckTrack.libraryId} />
 
       <div className="deck-transport">
         <button

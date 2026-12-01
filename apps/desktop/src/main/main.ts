@@ -25,6 +25,7 @@ import { dirname, join, normalize, basename, extname } from 'node:path';
 import { LibraryService } from './library-service.js';
 import { planSet, type QueryOptions } from '@dj/db';
 import type { StoredCue, TrackMetadataPatch, LinkState } from '../shared/ipc.js';
+import type { Lyrics } from '../shared/lyrics.js';
 import { DriveWatcher } from './drive-watcher.js';
 import { Broadcaster, type BroadcastConfig } from './broadcast.js';
 import { LinkPeer } from './link.js';
@@ -776,6 +777,8 @@ ipcMain.handle(
 );
 ipcMain.handle('library:waveform', (_e, id: number) => getLibrary().getWaveform(id));
 ipcMain.handle('library:downbeats', (_e, id: number) => getLibrary().getDownbeats(id));
+ipcMain.handle('library:lyrics', (_e, id: number) => getLibrary().lyrics(id));
+ipcMain.handle('library:setLyrics', (_e, id: number, l: Lyrics | null) => getLibrary().setLyrics(id, l));
 ipcMain.handle('library:getCues', (_e, id: number) => getLibrary().getCues(id));
 ipcMain.handle('library:setCues', (_e, id: number, cues: StoredCue[]) => getLibrary().setCues(id, cues));
 ipcMain.handle('library:stemWaveforms', (_e, id: number) => getLibrary().db.getStemWaveforms(id));

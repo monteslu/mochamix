@@ -251,6 +251,9 @@ export interface DjApi {
   /** Groups of likely-duplicate track ids. */
   libraryDuplicates: () => Promise<number[][]>;
   // live broadcasting
+  /** A track's synced lyrics (stored, .lrc sidecar, or embedded), or null. */
+  libraryLyrics: (id: number) => Promise<import('./lyrics.js').Lyrics | null>;
+  librarySetLyrics: (id: number, l: import('./lyrics.js').Lyrics | null) => Promise<void>;
   /** Ableton Link: join/leave the session (bpm seeds a new session). */
   linkEnable: (on: boolean, bpm?: number) => Promise<LinkState>;
   linkSetTempo: (bpm: number) => Promise<void>;

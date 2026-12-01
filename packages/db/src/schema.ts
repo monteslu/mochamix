@@ -168,6 +168,14 @@ export const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    version: 7,
+    description: 'lyrics: synced lines per track (lrc / tags / transcription), searchable',
+    up: `
+      -- JSON {source, lines: [{t, e?, text}]}; NULL = not looked up yet, '' = none found
+      ALTER TABLE library ADD COLUMN lyrics TEXT;
+    `,
+  },
 ];
 
 export const REQUIRED_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

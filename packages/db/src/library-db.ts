@@ -255,6 +255,17 @@ export class LibraryDb {
     return db && db.length > 0 ? new Uint8Array(db) : null;
   }
 
+  /** A track's lyrics JSON: null = never looked up, '' = looked up, none found. */
+  getLyrics(trackId: number): string | null {
+    const row = this.db.prepare('SELECT lyrics FROM library WHERE id = ?').get(trackId) as { lyrics: string | null } | undefined;
+    return row?.lyrics ?? null;
+  }
+
+  /** Store a track's lyrics JSON ('' records "none found" so it is not looked up again). */
+  setLyrics(trackId: number, json: string): void {
+    this.db.prepare('UPDATE library SET lyrics = @l WHERE id = @id').run({ id: trackId, l: json });
+  }
+
   /** Store the packed per-stem overview waveforms blob for a track. */
   setStemWaveforms(trackId: number, blob: Uint8Array): void {
     this.db.prepare('UPDATE library SET stem_waveforms = @b WHERE id = @id').run({ id: trackId, b: blob });
