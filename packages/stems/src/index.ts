@@ -24,6 +24,7 @@ import {
   FFMPEG_AAC_ENCODER_DELAY,
   disposeAacEncoder,
   transcodeWav,
+  retagAudio,
   type RecordingFormat,
 } from './aac-encoder.js';
 
@@ -36,6 +37,7 @@ export {
   configureAacEncoder,
   disposeAacEncoder,
   transcodeWav,
+  retagAudio,
 };
 export type { SeparatedStems, StemName, RecordingFormat };
 

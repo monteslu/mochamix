@@ -116,6 +116,7 @@ export function LibrarySettings(): React.JSX.Element {
       </label>
 
       <KeyNotationRow />
+      <WriteTagsRow />
     </div>
   );
 }
@@ -133,6 +134,29 @@ function KeyNotationRow(): React.JSX.Element {
         <option value="openkey">Open Key (1m)</option>
         <option value="musical">Musical (Am)</option>
       </select>
+    </label>
+  );
+}
+
+function WriteTagsRow(): React.JSX.Element {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    void window.dj.settingsGet('writeTags').then((v) => setOn(v === '1'));
+  }, []);
+  return (
+    <label className="prefs-row" style={{ marginTop: 12 }}>
+      <input
+        type="checkbox"
+        checked={on}
+        onChange={(e) => {
+          setOn(e.target.checked);
+          void window.dj.settingsSet('writeTags', e.target.checked ? '1' : '0');
+        }}
+      />
+      <span>
+        Write tag edits into the audio files
+        <small>Edits to title, artist, album, genre, year, key and comment are also saved in the file itself (ID3 / FLAC / MP4 tags), so other DJ apps see them. The audio is copied untouched. Off by default.</small>
+      </span>
     </label>
   );
 }

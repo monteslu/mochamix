@@ -20,6 +20,7 @@ import { ContextMenu, type ContextMenuState, type MenuItem } from './ContextMenu
 import { usePrompt } from './PromptModal.js';
 import { TrackInfoModal } from './TrackInfoModal.js';
 import { displayKey, useKeyNotation } from '../key-notation.js';
+import { writeTagsIfEnabled } from '../tag-writer.js';
 
 /** Track color palette (Mixxx/rekordbox-style row colors), 0xRRGGBB. */
 const TRACK_COLORS: Array<{ name: string; rgb: number }> = [
@@ -574,10 +575,17 @@ export function Library(): React.JSX.Element {
   );
 
   // --- Metadata edits (rating / color / comment / info dialog) ---------------
-  const updateTrack = useCallback(async (id: number, patch: TrackMetadataPatch) => {
-    await window.dj?.libraryUpdateTrack?.(id, patch);
-    setTracks((prev) => prev.map((t) => (t.id === id ? { ...t, ...(patch as Partial<LibTrack>) } : t)));
-  }, []);
+  const updateTrack = useCallback(
+    async (id: number, patch: TrackMetadataPatch) => {
+      await window.dj?.libraryUpdateTrack?.(id, patch);
+      setTracks((prev) => prev.map((t) => (t.id === id ? { ...t, ...(patch as Partial<LibTrack>) } : t)));
+      const t = tracks.find((x) => x.id === id);
+      if (t && !IS_WEB) {
+        void writeTagsIfEnabled(t, patch).then((err) => err && setDbNote(`tags not written: ${err}`));
+      }
+    },
+    [tracks],
+  );
 
   // --- Right-click context menu --------------------------------------------
   const openRowMenu = useCallback(

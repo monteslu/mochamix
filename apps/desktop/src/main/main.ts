@@ -568,6 +568,16 @@ ipcMain.handle('drives:list', () => {
   driveWatcher.poll();
   return driveWatcher.drives;
 });
+// Tag write-back: only ever writes the library's own file for that track id, via a
+// sibling temp file + rename so a crash mid-write can't leave a half-written song.
+ipcMain.handle('library:writeTrackFile', async (_e, id: number, bytes: ArrayBuffer) => {
+  const track = getLibrary().db.getTrack(id);
+  if (!track) return false;
+  const tmp = `${track.location}.mochamix-tmp`;
+  await writeFile(tmp, Buffer.from(bytes));
+  renameSync(tmp, track.location);
+  return true;
+});
 ipcMain.handle('library:importFile', async (_e, sampleRate: number) => {
   const r = await dialog.showOpenDialog({
     title: 'Import a DJ library or playlist',

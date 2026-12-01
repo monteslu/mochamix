@@ -20,6 +20,7 @@ interface RawrPeer {
       name: string,
     ) => Promise<{ left: ArrayBuffer; right: ArrayBuffer; frames: number; sampleRate: number }>;
     transcode: (bytes: Uint8Array, format: string) => Promise<Uint8Array>;
+    retag: (bytes: Uint8Array, ext: string, tags: Record<string, string>) => Promise<Uint8Array>;
   };
 }
 
@@ -114,6 +115,13 @@ export type RecordingFormat = 'flac' | 'mp3' | 'm4a' | 'ogg';
 export async function transcodeWav(wav: ArrayBuffer | Uint8Array, format: RecordingFormat): Promise<Uint8Array> {
   const bytes = wav instanceof Uint8Array ? wav : new Uint8Array(wav);
   const r = await withSlot((peer) => peer.methods.transcode(bytes, format));
+  return r instanceof Uint8Array ? r : new Uint8Array(r);
+}
+
+/** Rewrite an audio file's tags without re-encoding (ffmpeg stream copy). */
+export async function retagAudio(bytes: ArrayBuffer | Uint8Array, ext: string, tags: Record<string, string>): Promise<Uint8Array> {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const r = await withSlot((peer) => peer.methods.retag(b, ext, tags));
   return r instanceof Uint8Array ? r : new Uint8Array(r);
 }
 

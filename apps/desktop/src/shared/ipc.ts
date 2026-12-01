@@ -223,6 +223,8 @@ export interface DjApi {
     sampleRate: number,
     scope?: { playlistId?: number; crateId?: number },
   ) => Promise<string | null>;
+  /** Replace a library track's ORIGINAL audio file (tag write-back), atomically. */
+  libraryWriteTrackFile: (id: number, bytes: ArrayBuffer) => Promise<boolean>;
   /** Edit user metadata (title/artist/…/comment/rating/color/key). */
   libraryUpdateTrack: (id: number, patch: TrackMetadataPatch) => Promise<void>;
   /** Save generated .stem.mp4 bytes next to the track + link it. Returns the path. */

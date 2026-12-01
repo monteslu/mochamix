@@ -161,4 +161,43 @@ async function transcode(wav, format) {
   }
 }
 
-rawr({ transport: workerTransport(), methods: { encode, decode, transcode } });
+/**
+ * Rewrite a file's tags WITHOUT re-encoding (stream copy): MP3 / FLAC / M4A / OGG / WAV.
+ * @param {Uint8Array|ArrayBuffer} fileBytes
+ * @param {string} ext  extension without the dot
+ * @param {Record<string,string>} tags  ffmpeg metadata keys (title, artist, album, genre,
+ *   date, comment, album_artist, composer, TBPM/bpm, TKEY/key)
+ * @returns {Promise<Uint8Array>}
+ */
+async function retag(fileBytes, ext, tags) {
+  const safe = String(ext || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!['mp3', 'flac', 'm4a', 'mp4', 'aac', 'ogg', 'opus', 'wav', 'aif', 'aiff'].includes(safe)) {
+    throw new Error(`tag writing not supported for .${safe}`);
+  }
+  const core = await getCore();
+  const bytes = fileBytes instanceof Uint8Array ? fileBytes : new Uint8Array(fileBytes);
+  const inName = `tag_${Math.floor(performance.now())}_${bytes.length}.${safe}`;
+  const outName = `out_${inName}`;
+  core.FS.writeFile(inName, bytes);
+  try {
+    const meta = [];
+    for (const [k, v] of Object.entries(tags || {})) meta.push('-metadata', `${k}=${v == null ? '' : String(v)}`);
+    // -map 0 keeps every stream (incl. embedded cover art); -c copy = no re-encode.
+    const extra = safe === 'mp3' ? ['-id3v2_version', '3'] : [];
+    const rc = core.exec('-i', inName, '-map', '0', '-c', 'copy', '-map_metadata', '0', ...meta, ...extra, outName);
+    if (rc !== 0 && rc !== undefined) throw new Error(`ffmpeg-core exited ${rc}`);
+    const out = core.FS.readFile(outName);
+    if (!out || out.length < bytes.length * 0.5) throw new Error('retag produced a truncated file');
+    return out instanceof Uint8Array ? out.slice() : new Uint8Array(out);
+  } finally {
+    for (const n of [inName, outName]) {
+      try {
+        core.FS.unlink(n);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
+rawr({ transport: workerTransport(), methods: { encode, decode, transcode, retag } });
