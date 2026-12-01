@@ -25,6 +25,7 @@ import {
   deck as deckGroup,
   type ControlBus,
   type Group,
+  sampler,
 } from '@dj/control-bus';
 
 export interface LibraryControlDeps {
@@ -41,6 +42,10 @@ export interface LibraryControlDeps {
   sidebarCount: () => number;
   /** Activate the sidebar row at index `i` (0 = All Tracks, 1.. = playlists). */
   activateSidebar: (i: number) => void;
+  /** Load the track at list index `i` into sampler slot `samplerIndex` (0-based). */
+  loadIndexToSampler?: (i: number, samplerIndex: number) => void;
+  /** Number of sampler slots wired for [SamplerN],LoadSelectedTrack. */
+  numSamplers?: number;
 }
 
 export class LibraryControl {
@@ -58,6 +63,12 @@ export class LibraryControl {
       this.pulse(g, LibraryKeys.loadSelectedTrack, () => this.load(d, false));
       this.pulse(g, LibraryKeys.loadSelectedIntoFirstStopped, () => this.load(d, false));
       this.pulse(g, LibraryKeys.loadSelectedTrackAndPlay, () => this.load(d, true));
+    }
+    // [SamplerN],LoadSelectedTrack: controller sampler-load buttons.
+    for (let s = 0; s < (deps.numSamplers ?? 0); s++) {
+      this.pulse(sampler(s + 1), LibraryKeys.loadSelectedTrack, () => {
+        if (deps.trackCount() > 0) deps.loadIndexToSampler?.(this.selected, s);
+      });
     }
   }
 

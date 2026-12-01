@@ -37,6 +37,9 @@ import {
   hotcueSetLoopKey,
   MarkerKeys,
   InputKeys,
+  SamplerKeys,
+  NUM_SAMPLERS,
+  sampler,
   NUM_MICROPHONES,
   NUM_AUXILIARIES,
   microphone,
@@ -297,7 +300,7 @@ function recordingControls(): ControlDef[] {
 function appControls(numDecks: number): ControlDef[] {
   return [
     { group: APP, key: AppKeys.numDecks, default: numDecks },
-    { group: APP, key: AppKeys.numSamplers, default: 0 },
+    { group: APP, key: AppKeys.numSamplers, default: NUM_SAMPLERS },
     { group: APP, key: AppKeys.numPreviewDecks, default: 0 },
     { group: APP, key: AppKeys.numMicrophones, default: NUM_MICROPHONES },
     { group: APP, key: AppKeys.numAuxiliaries, default: NUM_AUXILIARIES },
@@ -370,6 +373,34 @@ function libraryControls(): ControlDef[] {
   return defs;
 }
 
+/** Sampler slots [Sampler1..NUM_SAMPLERS]. */
+function samplerControls(): ControlDef[] {
+  const defs: ControlDef[] = [];
+  for (let n = 1; n <= NUM_SAMPLERS; n++) {
+    const g = sampler(n);
+    defs.push(
+      { group: g, key: SamplerKeys.play, default: 0 },
+      { group: g, key: SamplerKeys.startPlay, default: 0 },
+      { group: g, key: SamplerKeys.cueGotoAndPlay, default: 0 },
+      { group: g, key: SamplerKeys.cueGotoAndStop, default: 0 },
+      { group: g, key: SamplerKeys.startStop, default: 0 },
+      { group: g, key: SamplerKeys.stop, default: 0 },
+      { group: g, key: SamplerKeys.eject, default: 0 },
+      { group: g, key: SamplerKeys.repeat, default: 0, persist: true },
+      { group: g, key: SamplerKeys.syncEnabled, default: 1, persist: true },
+      { group: g, key: SamplerKeys.pregain, default: 1, min: 0, max: 4, persist: true },
+      { group: g, key: SamplerKeys.volume, default: 1, min: 0, max: 1, persist: true },
+      { group: g, key: SamplerKeys.pfl, default: 0 },
+      { group: g, key: SamplerKeys.trackLoaded, default: 0 },
+      { group: g, key: SamplerKeys.duration, default: 0 },
+      { group: g, key: SamplerKeys.playPosition, default: 0 },
+      { group: g, key: SamplerKeys.fileBpm, default: 0 },
+      { group: g, key: LibraryKeys.loadSelectedTrack, default: 0 },
+    );
+  }
+  return defs;
+}
+
 /** Microphone + auxiliary input channels ([Microphone], [Microphone2], [Auxiliary1..]). */
 function inputControls(): ControlDef[] {
   const defs: ControlDef[] = [];
@@ -404,6 +435,7 @@ export function standardControls(numDecks: number): ControlDef[] {
     ...recordingControls(),
     ...effectRackControls(numDecks),
     ...inputControls(),
+    ...samplerControls(),
   ];
   for (let i = 1; i <= numDecks; i++) {
     defs.push(...deckControls(deck(i)));

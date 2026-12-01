@@ -34,6 +34,7 @@ import type { DeckControlIndices, EngineMessage, WorkletMessage } from './protoc
 import type { DecodedTrack } from './decoded-track.js';
 import { CueControl } from './controls/cue-control.js';
 import { InputManager } from './inputs.js';
+import { SamplerBank } from './samplers.js';
 import type { EqType } from './deck-graph.js';
 import { LoopControl } from './controls/loop-control.js';
 import { RateControl } from './controls/rate-control.js';
@@ -70,6 +71,8 @@ export class Engine {
   private fxTempoTimer: ReturnType<typeof setInterval> | null = null;
   /** Mic / aux input channels (null until start()). */
   inputs: InputManager | null = null;
+  /** Sampler slots (null until start()). */
+  samplers: SamplerBank | null = null;
   private buses: BusNodes | null = null;
   private busesDispose: (() => void) | null = null;
   private router: AudioOutputRouter | null = null;
@@ -142,6 +145,27 @@ export class Engine {
     this.router = new AudioOutputRouter(ctx, buses);
     // Mic / aux inputs (talkover + ducking). Devices are assigned later by the app.
     this.inputs = new InputManager(ctx, this.bus, buses);
+    // Sampler slots: follow the tempo of a playing deck (the louder one if both play).
+    this.samplers = new SamplerBank({
+      ctx,
+      bus: this.bus,
+      musicIn: buses.musicIn,
+      pflIn: buses.pflIn,
+      leaderBpm: () => {
+        let best = 0;
+        let bestVol = -1;
+        for (let d = 0; d < this.numDecks; d++) {
+          const g = deckGroup(d + 1);
+          if (this.bus.get(g, DeckKeys.play) <= 0.5) continue;
+          const vol = this.bus.get(g, DeckKeys.volume);
+          if (vol > bestVol) {
+            bestVol = vol;
+            best = this.bus.get(g, DeckKeys.bpm) || this.bus.get(g, DeckKeys.fileBpm);
+          }
+        }
+        return best;
+      },
+    });
     void this.router.setDevice('master', 'default');
 
     // Build each deck strip: output (post-xfader) → masterIn, pflOutput → pflIn.
@@ -406,9 +430,17 @@ export class Engine {
     const g = deckGroup(d + 1);
     const frames = this.bus.get(g, DeckKeys.trackSamples);
     if (frames > 0) {
-      this.bus.set(g, DeckKeys.playPosition, frame / frames);
+      this.internalPos = true;
+      try {
+        this.bus.set(g, DeckKeys.playPosition, frame / frames);
+      } finally {
+        this.internalPos = false;
+      }
     }
   }
+
+  /** True while the engine itself writes playposition (so it is not taken as a seek). */
+  private internalPos = false;
 
   /**
    * Set a deck's direct rate-ratio override (used by sync / smart fader to reach
@@ -528,6 +560,16 @@ export class Engine {
   /** Install the per-deck EngineControl stack (cue + loop). */
   private installDeckControls(d: number, sampleRate: number): void {
     const g = deckGroup(d + 1);
+    // Mixxx semantics: WRITING playposition (0..1) from outside the engine seeks there
+    // (controllers, the MCP server, the slicer). The worklet's own position updates go
+    // straight to shared memory and never trigger this.
+    this.disconnects.push(
+      this.bus.connect(g, DeckKeys.playPosition, (v) => {
+        if (this.internalPos || !this.node) return;
+        const frames = this.bus.get(g, DeckKeys.trackSamples);
+        if (frames > 0) this.node.port.postMessage({ type: 'seek', deck: d, frame: Math.max(0, Math.min(1, v)) * frames } satisfies EngineMessage);
+      }),
+    );
     const node = this.node!;
     const cue = new CueControl({
       bus: this.bus,
@@ -723,6 +765,8 @@ export class Engine {
     if (this.fxTempoTimer) clearInterval(this.fxTempoTimer);
     this.fxTempoTimer = null;
     this.inputs?.dispose();
+    this.samplers?.dispose();
+    this.samplers = null;
     this.inputs = null;
     this.masterMeter?.disconnect();
     this.masterMeter?.port.close();

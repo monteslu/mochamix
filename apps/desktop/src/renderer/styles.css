@@ -2727,3 +2727,16 @@ input[type='range'].vfader::-webkit-slider-thumb {
   flex: 1;
   min-width: 0;
 }
+.pad-note {
+  margin-top: 4px;
+  font-size: 10px;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+/* 9 pad modes: let the selector wrap instead of squeezing labels */
+.pad-modes {
+  flex-wrap: wrap;
+}
+.pad-mode {
+  min-width: 44px;
+}

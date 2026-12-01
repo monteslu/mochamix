@@ -24,6 +24,29 @@ export function sampler(n: number): Group {
   return `[Sampler${n}]`;
 }
 
+/** Number of sampler slots ([Sampler1]..). */
+export const NUM_SAMPLERS = 8;
+
+/** Controls on a [SamplerN] group (Mixxx names; samplers are small decks). */
+export const SamplerKeys = {
+  play: 'play',
+  startPlay: 'start_play', // pulse: restart from the beginning and play
+  cueGotoAndPlay: 'cue_gotoandplay', // pulse: what most controller sampler pads send
+  cueGotoAndStop: 'cue_gotoandstop',
+  startStop: 'start_stop', // pulse: stop and return to the start
+  stop: 'stop',
+  eject: 'eject',
+  repeat: 'repeat', // loop the sample
+  syncEnabled: 'sync_enabled', // follow the playing deck's tempo (no keylock)
+  pregain: 'pregain',
+  volume: 'volume',
+  pfl: 'pfl',
+  trackLoaded: 'track_loaded',
+  duration: 'duration',
+  playPosition: 'playposition',
+  fileBpm: 'file_bpm',
+} as const;
+
 /** Preview deck group: `[PreviewDeck1]`.. */
 export function previewDeck(n: number): Group {
   return `[PreviewDeck${n}]`;

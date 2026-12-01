@@ -20,11 +20,20 @@ import {
   hotcueTypeKey,
   HOTCUE_TYPE_LOOP,
   beatloopActivateKey,
+  sampler,
+  SamplerKeys,
+  NUM_SAMPLERS,
+  effectUnit,
+  effectSlot,
+  effectGroupEnableKey,
+  EffectKeys,
+  EffectUnitKeys,
   type ControlBus,
   type Group,
   type Key,
 } from '@dj/control-bus';
 import { STEM_COLORS } from '@dj/waveform';
+import { EFFECT_CATALOG } from '@dj/audio-engine';
 
 /** A single pad's spec for the current mode + deck. */
 export interface PadSpec {
@@ -44,6 +53,8 @@ export interface PadSpec {
   shift?: (bus: ControlBus) => void;
   /** Optional alt/option-press (e.g. save a loop on a hotcue pad). */
   alt?: (bus: ControlBus) => void;
+  /** Called when a held pad is let go (roll, slicer, pad FX). */
+  release?: (bus: ControlBus) => void;
   /** Live accent color from the bus (overrides `color`). */
   colorOf?: (bus: ControlBus) => string | undefined;
   /** Live label (e.g. a hotcue's stored name); `labels` = the deck's hotcue labels. */
@@ -64,6 +75,12 @@ export interface PadMenuItem {
 /** UI-side actions a pad menu can request (they need React: prompts, persistence). */
 export interface PadActions {
   renameHotcue: (hotcueIndex: number) => void;
+  /** Sampler pad: load the highlighted library track; false if nothing is selected. */
+  loadSelectionToSampler: (samplerIndex: number) => boolean;
+  /** Sampler pad: grab `bars` of a stem (0-3) or the mix of deck `d` into a slot. */
+  grabToSampler: (d: number, stem: number | 'mix', bars: number, samplerIndex: number) => void;
+  /** Sampler pad display name. */
+  samplerName: (samplerIndex: number) => string;
 }
 
 /** Hotcue color palette (Serato/rekordbox-like 16 colors), 0xRRGGBB. */
@@ -261,5 +278,188 @@ const beatjumpMode: PadMode = {
   },
 };
 
+/** Roll mode: hold a pad = a slip loop roll of that size; release lands back in time. */
+const ROLL_SIZES = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8] as const;
+const fracLabel = (b: number) => (b < 1 ? `1/${Math.round(1 / b)}` : String(b));
+const rollMode: PadMode = {
+  id: 'roll',
+  label: 'ROLL',
+  hint: 'Loop Roll: hold a pad to stutter-loop 1/16 to 8 beats; let go and the track carries on in time (slip)',
+  pads: (d) => {
+    const g = deckGroup(d + 1);
+    return ROLL_SIZES.map((size): PadSpec => ({
+      label: fracLabel(size),
+      title: `Hold: ${fracLabel(size)}-beat roll`,
+      watch: [
+        { group: g, key: DeckKeys.loopEnabled },
+        { group: g, key: DeckKeys.beatloopSize },
+      ],
+      isActive: (bus) => bus.get(g, DeckKeys.loopEnabled) > 0.5 && bus.get(g, DeckKeys.beatloopSize) === size,
+      press: (bus) => {
+        bus.set(g, DeckKeys.beatloopSize, size);
+        bus.set(g, DeckKeys.beatlooprollActivate, 1);
+      },
+      release: (bus) => bus.set(g, DeckKeys.beatlooprollActivate, 0),
+    }));
+  },
+};
+
+/**
+ * Slicer: the 8 beats around the playhead are 8 slices; hold a pad to play that slice as a
+ * 1-beat slip roll (Serato Slicer feel); release to fall back into the timeline.
+ */
+const slicerMode: PadMode = {
+  id: 'slicer',
+  label: 'SLICER',
+  hint: 'Slicer: the current 8 beats become 8 pads; hold one to replay that beat, let go to return in time',
+  pads: (d) => {
+    const g = deckGroup(d + 1);
+    return Array.from({ length: 8 }, (_, i): PadSpec => ({
+      label: String(i + 1),
+      title: `Hold: replay beat ${i + 1} of the current 8-beat phrase`,
+      watch: [{ group: g, key: DeckKeys.slipEnabled }],
+      isActive: () => false,
+      press: (bus) => {
+        const bpm = bus.get(g, DeckKeys.fileBpm);
+        const frames = bus.get(g, DeckKeys.trackSamples);
+        const sr = bus.get(g, DeckKeys.trackSampleRate) || 48000;
+        if (!(bpm > 0) || !(frames > 0)) return;
+        const beat = (60 / bpm) * sr;
+        const fb = Math.max(0, bus.get(g, DeckKeys.firstBeatFrame));
+        const pos = bus.get(g, DeckKeys.playPosition) * frames;
+        const phraseStart = fb + Math.floor((pos - fb) / (beat * 8)) * beat * 8;
+        bus.set(g, DeckKeys.slipEnabled, 1);
+        bus.set(g, DeckKeys.playPosition, Math.max(0, phraseStart + i * beat) / frames);
+        bus.set(g, DeckKeys.beatloopSize, 1);
+        bus.set(g, DeckKeys.beatloopActivate, 1);
+      },
+      release: (bus) => {
+        bus.set(g, DeckKeys.loopExit, 1);
+        bus.set(g, DeckKeys.slipEnabled, 0); // snap back to the ghost position
+      },
+    }));
+  },
+};
+
+/** Sampler: 8 pads = sampler slots 1-8 (shared by both decks). */
+const samplerMode: PadMode = {
+  id: 'sampler',
+  label: 'SAMPLER',
+  hint: 'Sampler: tap a loaded pad to fire it (shift stops). Right-click an empty pad to load the selected track or GRAB bars of a stem from this deck',
+  pads: (d) =>
+    Array.from({ length: NUM_SAMPLERS }, (_, i): PadSpec => {
+      const sg = sampler(i + 1);
+      const loaded = (bus: ControlBus) => bus.get(sg, SamplerKeys.trackLoaded) > 0.5;
+      return {
+        label: `S${i + 1}`,
+        title: `Sampler ${i + 1}: tap to play from the start, shift-click to stop, right-click to load / grab / eject`,
+        watch: [
+          { group: sg, key: SamplerKeys.play },
+          { group: sg, key: SamplerKeys.trackLoaded },
+          { group: sg, key: SamplerKeys.repeat },
+        ],
+        isActive: (bus) => bus.get(sg, SamplerKeys.play) > 0.5,
+        colorOf: (bus) => (loaded(bus) ? '#c07a2c' : undefined),
+        labelOf: (bus) => (loaded(bus) ? `${bus.get(sg, SamplerKeys.repeat) > 0.5 ? '⟳ ' : ''}S${i + 1}` : `+ ${i + 1}`),
+        press: (bus) => {
+          if (loaded(bus)) bus.set(sg, SamplerKeys.cueGotoAndPlay, 1);
+        },
+        shift: (bus) => bus.set(sg, SamplerKeys.cueGotoAndStop, 1),
+        menu: (bus, actions) => {
+          const stemNames = STEM_COLORS.map((s) => s.name);
+          const grab = (bars: number) => [
+            ...stemNames.map((n, si) => ({ label: n, onClick: () => actions.grabToSampler(d, si, bars, i) })),
+            { label: 'Full mix', onClick: () => actions.grabToSampler(d, 'mix', bars, i) },
+          ];
+          return [
+            { label: loaded(bus) ? actions.samplerName(i) || `Sampler ${i + 1}` : `Sampler ${i + 1} (empty)`, disabled: true },
+            { separator: true },
+            { label: 'Load the selected library track', icon: '▣', onClick: () => void actions.loadSelectionToSampler(i) },
+            { label: `Grab 1 bar from deck ${d + 1}`, icon: '✂', items: grab(1) },
+            { label: `Grab 2 bars from deck ${d + 1}`, icon: '✂', items: grab(2) },
+            { label: `Grab 4 bars from deck ${d + 1}`, icon: '✂', items: grab(4) },
+            { separator: true },
+            { label: `${bus.get(sg, SamplerKeys.repeat) > 0.5 ? '✓ ' : ''}Loop`, onClick: () => bus.set(sg, SamplerKeys.repeat, bus.get(sg, SamplerKeys.repeat) > 0.5 ? 0 : 1) },
+            { label: `${bus.get(sg, SamplerKeys.syncEnabled) > 0.5 ? '✓ ' : ''}Follow deck tempo`, onClick: () => bus.set(sg, SamplerKeys.syncEnabled, bus.get(sg, SamplerKeys.syncEnabled) > 0.5 ? 0 : 1) },
+            { label: 'Eject', disabled: !loaded(bus), onClick: () => bus.set(sg, SamplerKeys.eject, 1) },
+          ];
+        },
+      };
+    }),
+};
+
+/**
+ * Pad FX: hold a pad = a momentary effect on this deck (FX unit 4 is the pad-FX unit):
+ * it loads the effect, routes the deck through it fully wet, and un-routes on release.
+ */
+const PAD_FX: Array<{ label: string; effect: string; super1: number; mix: number }> = [
+  { label: 'ECHO', effect: 'echo', super1: 0.6, mix: 0.5 },
+  { label: 'REVERB', effect: 'reverb', super1: 0.5, mix: 0.5 },
+  { label: 'FLANGER', effect: 'flanger', super1: 0.7, mix: 0.7 },
+  { label: 'PHASER', effect: 'phaser', super1: 0.7, mix: 0.7 },
+  { label: 'GATE', effect: 'gate', super1: 0.9, mix: 1 },
+  { label: 'TREMOLO', effect: 'tremolo', super1: 0.8, mix: 1 },
+  { label: 'CRUSH', effect: 'bitcrusher', super1: 0.7, mix: 0.8 },
+  { label: 'FILTER', effect: 'filter', super1: 0.25, mix: 1 },
+];
+const PAD_FX_UNIT = 4;
+const padFxMode: PadMode = {
+  id: 'padfx',
+  label: 'PAD FX',
+  hint: 'Pad FX: hold a pad for a momentary effect (tempo-synced), let go to drop it',
+  pads: (d) => {
+    const g = deckGroup(d + 1);
+    const ug = effectUnit(PAD_FX_UNIT);
+    const sg = effectSlot(PAD_FX_UNIT, 1);
+    const route = effectGroupEnableKey(g);
+    return PAD_FX.map((fx): PadSpec => ({
+      label: fx.label,
+      title: `Hold: ${fx.label.toLowerCase()} on deck ${d + 1}`,
+      watch: [{ group: ug, key: route }],
+      isActive: () => false,
+      press: (bus) => {
+        bus.set(sg, EffectKeys.loadedEffect, EFFECT_CATALOG.indexOf(fx.effect));
+        bus.set(sg, EffectKeys.enabled, 1);
+        bus.set(ug, EffectUnitKeys.super1, fx.super1);
+        bus.set(ug, EffectUnitKeys.mix, fx.mix);
+        bus.set(ug, route, 1);
+      },
+      release: (bus) => bus.set(ug, route, 0),
+    }));
+  },
+};
+
+/** Keys (pitch play): pads shift the deck -3..+4 semitones and jump to hot cue 1. */
+const KEY_STEPS = [-3, -2, -1, 0, 1, 2, 3, 4] as const;
+const keysMode: PadMode = {
+  id: 'keys',
+  label: 'KEYS',
+  hint: 'Keys (pitch play): play hot cue 1 at a different key per pad, -3 to +4 semitones',
+  pads: (d) => {
+    const g = deckGroup(d + 1);
+    return KEY_STEPS.map((st): PadSpec => ({
+      label: st > 0 ? `+${st}` : String(st),
+      title: `Play hot cue 1 shifted ${st} semitone${Math.abs(st) === 1 ? '' : 's'} (keylock keeps the tempo)`,
+      watch: [{ group: g, key: DeckKeys.pitch }],
+      isActive: (bus) => Math.round(bus.get(g, DeckKeys.pitch)) === st,
+      press: (bus) => {
+        bus.set(g, DeckKeys.pitch, st);
+        if (bus.get(g, hotcueEnabledKey(1)) > 0.5) bus.set(g, hotcueActivateKey(1), 1);
+      },
+      shift: (bus) => bus.set(g, DeckKeys.pitch, 0),
+    }));
+  },
+};
+
 /** All pad modes, in selector order. */
-export const PAD_MODES: PadMode[] = [hotcueMode, beatloopMode, beatjumpMode, stemsMode];
+export const PAD_MODES: PadMode[] = [
+  hotcueMode,
+  beatloopMode,
+  rollMode,
+  beatjumpMode,
+  slicerMode,
+  samplerMode,
+  padFxMode,
+  keysMode,
+  stemsMode,
+];

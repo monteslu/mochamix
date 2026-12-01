@@ -8,7 +8,9 @@
  * combo pads (acapella/instrumental/…), collapsing the StemRow and reclaiming vertical space.
  */
 
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { loadSelectionToSampler } from '../library-selection.js';
+import { grabToSampler } from '../sampler-loader.js';
 import { useDj } from '../dj-context.js';
 import { onFrame } from '../frame-loop.js';
 import { PAD_MODES, type PadSpec, type PadActions } from '../pad-modes.js';
@@ -62,10 +64,24 @@ function Pad({
   const { bus } = useDj();
   const active = usePadActive(spec);
   const { hotcueLabels } = useDeckTrack(deckIndex);
-  const onClick = (e: React.MouseEvent) => {
+  // Pads act on pointer DOWN (no click latency, like hardware) and held pads (roll,
+  // slicer, pad FX) undo on release, wherever the pointer is let go.
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
     if (e.shiftKey && spec.shift) spec.shift(bus);
     else if (e.altKey && spec.alt) spec.alt(bus);
-    else spec.press(bus);
+    else {
+      spec.press(bus);
+      if (spec.release) {
+        const up = () => {
+          spec.release!(bus);
+          window.removeEventListener('pointerup', up);
+          window.removeEventListener('pointercancel', up);
+        };
+        window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', up);
+      }
+    }
   };
   const color = spec.colorOf?.(bus) ?? spec.color;
   const label = spec.labelOf ? spec.labelOf(bus, hotcueLabels) : spec.label;
@@ -73,7 +89,7 @@ function Pad({
     <button
       className={`pad ${active ? 'active' : ''}`}
       style={color ? ({ '--pad': color } as React.CSSProperties) : undefined}
-      onClick={onClick}
+      onPointerDown={onPointerDown}
       onContextMenu={spec.menu ? (e) => onMenu(e, spec) : undefined}
       title={spec.title}
     >
@@ -94,9 +110,30 @@ export function PadGrid({ deckIndex }: { deckIndex: number }): React.JSX.Element
     PAD_MODES[0]!;
   const pads = mode.pads(deckIndex);
   const [ctx, setCtx] = useState<ContextMenuState | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!note) return;
+    const t = setTimeout(() => setNote(null), 4000);
+    return () => clearTimeout(t);
+  }, [note]);
   const { prompt, modal } = usePrompt();
   const track = useDeckTrack(deckIndex);
+  const { engine } = useDj();
   const actions: PadActions = {
+    loadSelectionToSampler: (s) => {
+      const ok = loadSelectionToSampler(s);
+      if (!ok) setNote('Select a track in the library first');
+      return ok;
+    },
+    grabToSampler: (d, stem, bars, s) => {
+      try {
+        const name = grabToSampler(engine, bus, d, stem, bars, s);
+        setNote(`Sampler ${s + 1}: ${bars} bar${bars === 1 ? '' : 's'} of ${name}`);
+      } catch (e) {
+        setNote(String(e instanceof Error ? e.message : e));
+      }
+    },
+    samplerName: (s) => engine.samplers?.name(s) ?? '',
     renameHotcue: (i) => {
       void prompt({
         title: `Name hot cue ${i + 1}`,
@@ -136,6 +173,11 @@ export function PadGrid({ deckIndex }: { deckIndex: number }): React.JSX.Element
           <Pad key={`${mode.id}-${i}`} spec={spec} deckIndex={deckIndex} onMenu={onMenu} />
         ))}
       </div>
+      {note && (
+        <div className="pad-note" onClick={() => setNote(null)}>
+          {note}
+        </div>
+      )}
       <ContextMenu state={ctx} onClose={() => setCtx(null)} />
       {modal}
     </div>

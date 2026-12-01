@@ -21,6 +21,9 @@ import { usePrompt } from './PromptModal.js';
 import { TrackInfoModal } from './TrackInfoModal.js';
 import { displayKey, useKeyNotation } from '../key-notation.js';
 import { writeTagsIfEnabled } from '../tag-writer.js';
+import { loadFileToSampler } from '../sampler-loader.js';
+import { setLibrarySelection } from '../library-selection.js';
+import { NUM_SAMPLERS } from '@dj/control-bus';
 
 /** Track color palette (Mixxx/rekordbox-style row colors), 0xRRGGBB. */
 const TRACK_COLORS: Array<{ name: string; rgb: number }> = [
@@ -438,6 +441,29 @@ export function Library(): React.JSX.Element {
   tracksRef.current = tracks;
   const loadToDeckRef = useRef(loadToDeck);
   loadToDeckRef.current = loadToDeck;
+  const loadToSampler = useCallback(
+    async (t: LibTrack, s: number) => {
+      if (!started) await start();
+      const file = await window.dj.readTrackById(t.id, true);
+      if (!file) return;
+      try {
+        await loadFileToSampler(engine, s, file, { bpm: t.bpm, title: t.title ?? t.filename });
+        setDbNote(`sampler ${s + 1}: ${t.title ?? t.filename}`);
+      } catch (e) {
+        setDbNote(`sampler load failed: ${String(e)}`);
+      }
+    },
+    [engine, started, start],
+  );
+  const loadToSamplerRef = useRef(loadToSampler);
+  loadToSamplerRef.current = loadToSampler;
+  // the highlighted row is what a sampler pad's "load selected track" takes
+  useEffect(() => {
+    setLibrarySelection(tracks.find((x) => x.id === selected) ?? null, (s) => {
+      const t = tracks.find((x) => x.id === selected);
+      if (t) void loadToSampler(t, s);
+    });
+  }, [selected, tracks, loadToSampler]);
   const firstStoppedRef = useRef(firstStoppedDeck);
   firstStoppedRef.current = firstStoppedDeck;
   // sidebar rows for controller navigation: index 0 = All Tracks, 1..N = playlists
@@ -457,6 +483,11 @@ export function Library(): React.JSX.Element {
         void loadToDeckRef.current(t, deckIndex).then(() => {
           if (play) bus.set(deckGroup(deckIndex + 1), DeckKeys.play, 1);
         });
+      },
+      numSamplers: NUM_SAMPLERS,
+      loadIndexToSampler: (i, s) => {
+        const t = tracksRef.current[i];
+        if (t) void loadToSamplerRef.current(t, s);
       },
       sidebarCount: () => playlistsRef.current.length + 1, // +1 for "All Tracks"
       activateSidebar: (i) => {
@@ -661,6 +692,11 @@ export function Library(): React.JSX.Element {
         })),
         { separator: true },
         { label: 'Add to Playlist', icon: '☰', items: playlistItems },
+        {
+          label: 'Load to Sampler',
+          icon: '▣',
+          items: Array.from({ length: NUM_SAMPLERS }, (_, s) => ({ label: `Sampler ${s + 1}`, onClick: () => void loadToSampler(t, s) })),
+        },
         ...(activePlaylist != null
           ? [
               {
@@ -735,6 +771,7 @@ export function Library(): React.JSX.Element {
       updateRowBpm,
       reanalyzeTrack,
       updateTrack,
+      loadToSampler,
       crates,
       createCrateWith,
       toggleCrate,
