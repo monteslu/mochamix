@@ -426,3 +426,12 @@ describe('LibraryDb: missing files, relink, duplicates', () => {
     expect(db.findDuplicates()).toEqual([[x, y]]);
   });
 });
+
+describe('search: id field', () => {
+  it('id:N finds exactly that track', () => {
+    const db = new LibraryDb(':memory:');
+    db.upsertTrack({ location: '/m/a.mp3', title: 'a' } as never);
+    const b = db.upsertTrack({ location: '/m/b.mp3', title: 'b' } as never);
+    expect(db.queryTracks({ search: `id:${b}` }).map((t) => t.title)).toEqual(['b']);
+  });
+});

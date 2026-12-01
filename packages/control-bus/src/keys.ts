@@ -24,6 +24,17 @@ export function sampler(n: number): Group {
   return `[Sampler${n}]`;
 }
 
+/** Auto DJ (Mixxx [AutoDJ] controls). */
+export const AUTODJ: Group = '[AutoDJ]';
+export const AutoDjKeys = {
+  enabled: 'enabled',
+  fadeNow: 'fade_now', // pulse: start the transition now
+  skipNext: 'skip_next', // pulse: drop the next queued track
+  shufflePlaylist: 'shuffle_playlist', // pulse
+  transition: 'transition_time', // seconds (Mixxx: negative = a pause between tracks)
+  mode: 'transition_mode', // 0 full track, 1 fade at outro, 2 skip silence
+} as const;
+
 /** Number of sampler slots ([Sampler1]..). */
 export const NUM_SAMPLERS = 8;
 

@@ -9,6 +9,7 @@
 
 import { initCuePersistence, cuePersistence } from './cue-persistence.js';
 import { KeyboardService } from './keyboard-service.js';
+import { AutoDj } from './autodj.js';
 import { applyLatencyPreference, restoreRouting, restoreInputs } from './audio-routing.js';
 import {
   createContext,
@@ -53,6 +54,7 @@ export interface DjRuntime {
   bpmControl: BpmControl;
   recordingControl: RecordingControl;
   keyboard: KeyboardService;
+  autodj: AutoDj;
   /** True once the AudioContext has been started (needs a user gesture). */
   started: boolean;
   start: () => Promise<void>;
@@ -73,6 +75,7 @@ function buildRuntime(): {
   bpmControl: BpmControl;
   recordingControl: RecordingControl;
   keyboard: KeyboardService;
+  autodj: AutoDj;
 } {
   // Persist `persist:true` controls (keylock, smart fader, crossfader curve, etc.)
   // to localStorage so they survive restarts.
@@ -164,7 +167,33 @@ function buildRuntime(): {
   void window.dj?.settingsGet?.('keyboardEnabled').then((v) => {
     keyboard.enabled = v !== '0';
   });
+  // Auto DJ: loads library tracks itself (starts audio on first use).
+  const autodj = new AutoDj({
+    bus,
+    load: async (d, id) => {
+      await engine.start();
+      const file = await window.dj.readTrackById(id);
+      if (!file) return;
+      const t = (await window.dj.libraryQuery({ search: `id:${id}`, limit: 1 }))[0];
+      await loadTrackToDeck({ engine, bus, analysis }, d, {
+        file,
+        meta: t ? { title: t.title, artist: t.artist, album: t.album, key: t.key, bpm: t.bpm, firstBeatFrame: t.firstBeatFrame } : undefined,
+        coverPath: t?.location,
+        libraryId: id,
+      });
+    },
+    save: (q) => void window.dj?.settingsSet?.('autodjQueue', JSON.stringify(q)),
+  });
+  void window.dj?.settingsGet?.('autodjQueue').then((v) => {
+    try {
+      const q = JSON.parse(v ?? '[]');
+      if (Array.isArray(q)) autodj.queue = q.filter((x) => typeof x === 'number');
+    } catch {
+      /* ignore */
+    }
+  });
   const runtime = {
+    autodj,
     keyboard,
     bus,
     engine,
@@ -289,6 +318,7 @@ export function DjProvider({ children }: { children: ReactNode }): React.JSX.Ele
         bpmControl: runtime.bpmControl,
         recordingControl: runtime.recordingControl,
         keyboard: runtime.keyboard,
+        autodj: runtime.autodj,
         started,
         start,
       }}

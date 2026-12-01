@@ -52,6 +52,10 @@ const NUMERIC_FIELDS: Record<string, string> = {
   rating: 'rating',
   r: 'rating',
   bitrate: 'bitrate',
+  br: 'bitrate',
+  id: 'l.id', // Mixxx 2.5
+  played: 'timesplayed',
+  pl: 'timesplayed',
 };
 
 /** Split a query into terms, keeping quoted phrases together. */

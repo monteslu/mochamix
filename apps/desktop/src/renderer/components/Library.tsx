@@ -23,7 +23,7 @@ import { displayKey, useKeyNotation } from '../key-notation.js';
 import { writeTagsIfEnabled } from '../tag-writer.js';
 import { loadFileToSampler } from '../sampler-loader.js';
 import { setLibrarySelection } from '../library-selection.js';
-import { NUM_SAMPLERS } from '@dj/control-bus';
+import { NUM_SAMPLERS, AUTODJ, AutoDjKeys } from '@dj/control-bus';
 
 /** LOAD column: one small button per deck. */
 const LOAD_COL_W = 24 + 26 * NUM_DECKS;
@@ -85,7 +85,7 @@ type View =
   | { kind: 'all' }
   | { kind: 'playlist' | 'crate' | 'history'; id: number }
   | { kind: 'drive'; root: string }
-  | { kind: 'missing' | 'duplicates' };
+  | { kind: 'missing' | 'duplicates' | 'autodj' };
 
 /** Defaults for rows built from partial data (missing-file view). */
 const EMPTY_ROW: LibTrack = {
@@ -149,7 +149,11 @@ const DEMO_TRACKS: LibTrack[] = (
 }));
 
 export function Library(): React.JSX.Element {
-  const { engine, bus, analysis, analysisQueue, stemQueue, stemThumbnails, started, start } = useDj();
+  const { engine, bus, analysis, analysisQueue, stemQueue, stemThumbnails, started, start, autodj } = useDj();
+  const [autodjCount, setAutodjCount] = useState(autodj.queue.length);
+  const autodjOn = useControlValue(AUTODJ, AutoDjKeys.enabled);
+  const autodjMode = useControlValue(AUTODJ, AutoDjKeys.mode);
+  const autodjTime = useControlValue(AUTODJ, AutoDjKeys.transition);
   const analysisStatus = useSyncExternalStore(
     (cb) => analysisQueue.subscribe(cb),
     () => analysisQueue.getStatus(),
@@ -239,7 +243,11 @@ export function Library(): React.JSX.Element {
     }
     try {
       let rows: LibTrack[];
-      if (view.kind === 'missing') {
+      if (view.kind === 'autodj') {
+        const all = await window.dj.libraryQuery({ limit: 100000 });
+        const byId = new Map(all.map((t) => [t.id, t]));
+        rows = autodj.queue.map((id) => byId.get(id)).filter((t): t is LibTrack => !!t);
+      } else if (view.kind === 'missing') {
         const miss = await window.dj.libraryMissing();
         rows = miss.map((m) => ({
           ...EMPTY_ROW,
@@ -285,6 +293,14 @@ export function Library(): React.JSX.Element {
 
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
+  useEffect(
+    () =>
+      autodj.onChange(() => {
+        setAutodjCount(autodj.queue.length);
+        if (view.kind === 'autodj') void refreshRef.current();
+      }),
+    [autodj, view],
+  );
   useEffect(() => {
     void refresh();
   }, [refresh]);
@@ -695,6 +711,9 @@ export function Library(): React.JSX.Element {
         })),
         { separator: true },
         { label: 'Add to Playlist', icon: '☰', items: playlistItems },
+        view.kind === 'autodj'
+          ? { label: 'Remove from Auto DJ', icon: '✕', onClick: () => autodj.remove(i) }
+          : { label: 'Add to Auto DJ', icon: '⏵', onClick: () => autodj.add([t.id]) },
         {
           label: 'Load to Sampler',
           icon: '▣',
@@ -775,6 +794,8 @@ export function Library(): React.JSX.Element {
       reanalyzeTrack,
       updateTrack,
       loadToSampler,
+      autodj,
+      view,
       crates,
       createCrateWith,
       toggleCrate,
@@ -906,6 +927,24 @@ export function Library(): React.JSX.Element {
         )}
         {dbError && <span className="library-error">{dbError}</span>}
         {dbNote && <span className="library-count">{dbNote}</span>}
+        {view.kind === 'autodj' && (
+          <span className="autodj-bar">
+            <button className={autodjOn > 0.5 ? 'active' : ''} onClick={() => bus.set(AUTODJ, AutoDjKeys.enabled, autodjOn > 0.5 ? 0 : 1)}>
+              {autodjOn > 0.5 ? '■ stop Auto DJ' : '▶ start Auto DJ'}
+            </button>
+            <button onClick={() => bus.set(AUTODJ, AutoDjKeys.fadeNow, 1)} title="Start the transition now">fade now</button>
+            <button onClick={() => bus.set(AUTODJ, AutoDjKeys.skipNext, 1)} title="Drop the next queued track">skip</button>
+            <button onClick={() => bus.set(AUTODJ, AutoDjKeys.shufflePlaylist, 1)}>shuffle</button>
+            <select value={Math.round(autodjMode)} onChange={(e) => bus.set(AUTODJ, AutoDjKeys.mode, Number(e.target.value))} title="Where the transition starts">
+              <option value={0}>full track</option>
+              <option value={1}>fade at outro</option>
+              <option value={2}>skip silence</option>
+            </select>
+            <label title="Transition length in seconds (negative = a pause between tracks)">
+              <input type="number" min={-10} max={60} value={Math.round(autodjTime)} onChange={(e) => bus.set(AUTODJ, AutoDjKeys.transition, Number(e.target.value) || 0)} />s
+            </label>
+          </span>
+        )}
       </div>
 
       <div className="library-body">
@@ -917,6 +956,21 @@ export function Library(): React.JSX.Element {
             onClick={() => setActivePlaylist(null)}
           >
             <span className="pl-icon">♫</span> All Tracks
+          </button>
+          <button
+            className={`pl-item${view.kind === 'autodj' ? ' active' : ''}`}
+            onClick={() => setView({ kind: 'autodj' })}
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes('application/x-dj-track-id')) e.preventDefault();
+            }}
+            onDrop={(e) => {
+              const id = Number(e.dataTransfer.getData('application/x-dj-track-id'));
+              if (id) autodj.add([id]);
+            }}
+            title="Auto DJ: plays the queue hands-free with beat-synced transitions · drop tracks here"
+          >
+            <span className="pl-icon">{autodjOn > 0.5 ? '▶' : '⏵'}</span> Auto DJ
+            <span className="pl-count">{autodjCount}</span>
           </button>
           {!IS_WEB && (
             <>

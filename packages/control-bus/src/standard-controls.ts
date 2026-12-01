@@ -38,6 +38,8 @@ import {
   MarkerKeys,
   InputKeys,
   SamplerKeys,
+  AUTODJ,
+  AutoDjKeys,
   NUM_SAMPLERS,
   sampler,
   NUM_MICROPHONES,
@@ -441,6 +443,12 @@ export function standardControls(numDecks: number): ControlDef[] {
     ...effectRackControls(numDecks),
     ...inputControls(),
     ...samplerControls(),
+    { group: AUTODJ, key: AutoDjKeys.enabled, default: 0 },
+    { group: AUTODJ, key: AutoDjKeys.fadeNow, default: 0 },
+    { group: AUTODJ, key: AutoDjKeys.skipNext, default: 0 },
+    { group: AUTODJ, key: AutoDjKeys.shufflePlaylist, default: 0 },
+    { group: AUTODJ, key: AutoDjKeys.transition, default: 16, min: -10, max: 60, persist: true },
+    { group: AUTODJ, key: AutoDjKeys.mode, default: 1, min: 0, max: 2, persist: true },
   ];
   for (let i = 1; i <= numDecks; i++) {
     defs.push(...deckControls(deck(i)));

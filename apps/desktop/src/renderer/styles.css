@@ -2784,3 +2784,16 @@ input[type='range'].vfader::-webkit-slider-thumb {
   margin-left: 2px;
   cursor: help;
 }
+.autodj-bar {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  font-size: 11px;
+}
+.autodj-bar button.active {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.autodj-bar input {
+  width: 44px;
+}
