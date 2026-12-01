@@ -73,7 +73,7 @@ async function waitFor<T>(fn: () => Promise<T | undefined>, ms: number): Promise
   }
 }
 
-export async function launchApp(profile?: string, extraArgs: string[] = []): Promise<Launched> {
+export async function launchApp(profile?: string, extraArgs: string[] = [], extraEnv: Record<string, string> = {}): Promise<Launched> {
   const base = join(APP_DIR, 'test-results');
   mkdirSync(base, { recursive: true });
   const dir = profile ?? mkdtempSync(join(base, 'profile-'));
@@ -93,7 +93,7 @@ export async function launchApp(profile?: string, extraArgs: string[] = []): Pro
     ],
     {
       cwd: APP_DIR,
-      env: { ...process.env, XDG_CONFIG_HOME: join(dir, 'config'), MOCHAMIX_MCP_PORT: String(MCP_PORT) },
+      env: { ...process.env, XDG_CONFIG_HOME: join(dir, 'config'), MOCHAMIX_MCP_PORT: String(MCP_PORT), ...extraEnv },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );

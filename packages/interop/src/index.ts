@@ -37,3 +37,4 @@ export {
   type CsvParseOptions,
 } from './csv.js';
 export { detectFormat, type InteropFormat } from './detect.js';
+export * from './rekordbox-usb/index.js';

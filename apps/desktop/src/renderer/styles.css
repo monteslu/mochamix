@@ -2605,12 +2605,20 @@ input[type='range'].vfader::-webkit-slider-thumb {
   cursor: default;
 }
 .drive-item {
-  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.drive-item > .pl-item {
+  flex: 1;
+  min-width: 0;
 }
 .drive-item .drive-import {
-  position: absolute;
-  right: 26px;
-  top: 4px;
+  flex: 0 0 auto;
   font-size: 9px;
-  padding: 1px 5px;
+  padding: 1px 6px;
+}
+.drive-item > .pl-empty {
+  flex-basis: 100%;
 }

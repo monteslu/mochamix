@@ -13,6 +13,7 @@ import {
   keyToCamelot,
   CUE_KIND_TO_CUE_TYPE,
   secToFrames,
+  readRekordboxUsb,
   type InteropLibrary,
 } from '@dj/interop';
 import type { LibraryDb } from '@dj/db';
@@ -44,18 +45,18 @@ async function readSerato(root: string): Promise<InteropLibrary> {
   return { tracks, playlists };
 }
 
-/** Optional rekordbox USB reader (export.pdb + ANLZ); null until available. */
-type RekordboxReader = (root: string, fs: { readFile(p: string): Promise<Uint8Array | null> }) => Promise<InteropLibrary>;
-let rekordboxReader: RekordboxReader | null = null;
-export function setRekordboxReader(r: RekordboxReader): void {
-  rekordboxReader = r;
-}
 
 /** Read every DJ library on the drive and merge them (tracks de-duplicated by location). */
 export async function readDriveLibrary(drive: DjDrive): Promise<InteropLibrary> {
   const parts: InteropLibrary[] = [];
-  if (drive.kinds.includes('rekordbox') && rekordboxReader) {
-    parts.push(await rekordboxReader(drive.root, { readFile: (p) => readBytes(p.startsWith(drive.root) ? p : join(drive.root, p)) }));
+  if (drive.kinds.includes('rekordbox')) {
+    parts.push(
+      await readRekordboxUsb(
+        drive.root,
+        { readFile: (p) => readBytes(p) },
+        { onWarning: (w) => console.warn('[rekordbox usb]', w) },
+      ),
+    );
   }
   if (drive.kinds.includes('serato')) parts.push(await readSerato(drive.root));
   const byLoc = new Map<string, InteropLibrary['tracks'][number]>();
@@ -78,6 +79,11 @@ export function importInterop(db: LibraryDb, lib: InteropLibrary, sampleRate: nu
   let cueCount = 0;
   const idByLoc = new Map<string, number>();
   for (const t of lib.tracks) {
+    // rekordbox has no explicit main cue: like Mixxx, the earliest memory cue becomes it.
+    if (!t.cues.some((c) => c.kind === 'main')) {
+      const first = t.cues.filter((c) => c.kind === 'memory').sort((a, b) => a.startSec - b.startSec)[0];
+      if (first) t.cues = [...t.cues, { ...first, kind: 'main', index: -1 }];
+    }
     const filename = t.location.split('/').pop() ?? t.location;
     const id = db.upsertTrack({
       location: t.location,
