@@ -32,6 +32,32 @@ function downmixMono(channels: Float32Array[], frames: number): ArrayBuffer {
   for (let i = 0; i < frames; i++) mono[i] = 0.5 * (left[i]! + right[i]!);
   return mono.buffer;
 }
+/** Mono mix of selected stems (planar stereo each), as an ArrayBuffer for the worker. */
+function stemsMono(stems: Float32Array[][], which: number[], frames: number): ArrayBuffer {
+  const mono = new Float32Array(frames);
+  for (const i of which) {
+    const st = stems[i];
+    if (!st) continue;
+    const l = st[0]!;
+    const r = st[1] ?? l;
+    const n = Math.min(frames, l.length);
+    for (let f = 0; f < n; f++) mono[f]! += 0.5 * (l[f]! + r[f]!);
+  }
+  return mono.buffer;
+}
+
+/** RMS of a mono buffer (strided sample for speed). */
+function rms(buf: ArrayBuffer): number {
+  const a = new Float32Array(buf);
+  let sum = 0;
+  let n = 0;
+  for (let i = 0; i < a.length; i += 64) {
+    sum += a[i]! * a[i]!;
+    n++;
+  }
+  return n ? Math.sqrt(sum / n) : 0;
+}
+
 function peaksInWorker(
   analysis: AnalysisService,
   channels: Float32Array[],
@@ -393,8 +419,23 @@ async function loadStemFile(
     // Background BPM/grid analysis if unknown (bpm OR phase missing), so sync/smart-fader
     // work even for an unanalyzed stem file. Analyze the SUMMED stems (= the mix) — no
     // mixdown decode needed; we already have the stems.
+    // Stem-aware: beats come from the isolated DRUMS (clean onsets, far fewer half/double
+    // tempo mistakes than the full mix); key from the DRUMLESS stems (Mixxx 2.6 excludes
+    // drums for key). Falls back to the full mix when the drums stem is (near) silent.
+    if (!m.key) {
+      void analysis
+        .analyze({ mono: stemsMono(stemChans, [1, 2, 3], frames), frames, sampleRate })
+        .then((r) => {
+          if (!r.camelot) return;
+          setDeckTrack(deckIndex, { key: r.camelot });
+          bus.set(g, DeckKeys.fileKeyNum, camelotToKey(r.camelot));
+          if (src.libraryId != null) void window.dj.librarySetAnalysis(src.libraryId, { key: r.camelot });
+        });
+    }
     if (!m.bpm || m.bpm <= 0 || m.firstBeatFrame == null || m.firstBeatFrame < 0) {
-      void analysis.analyze({ mono: downmixMono(ch, frames), frames, sampleRate }).then((r) => {
+      const drums = stemsMono(stemChans, [0], frames);
+      const beatsSource = rms(drums) > 0.01 ? drums : downmixMono(ch, frames);
+      void analysis.analyze({ mono: beatsSource, frames, sampleRate }).then((r) => {
         if (r.bpm > 0) {
           bus.set(g, DeckKeys.fileBpm, r.bpm);
           bus.set(g, DeckKeys.firstBeatFrame, r.firstBeatFrame);
