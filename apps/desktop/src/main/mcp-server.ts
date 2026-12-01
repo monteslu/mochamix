@@ -16,6 +16,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 import { planSet, type TrackRow, type LibraryDb } from '@dj/db';
+import { parseMidiMapping, serializeMapping, applyLearned, emptyMapping } from '@dj/controller-host';
 
 export interface McpDeps {
   window(): BrowserWindow | null;
@@ -25,6 +26,8 @@ export interface McpDeps {
   scan(dir: string): Promise<unknown>;
   /** The library database (suggestions, set planning, playlists, crates). */
   db(): LibraryDb;
+  /** Folder holding the user's custom controller mappings (.midi.xml). */
+  userMappingsDir(): string;
 }
 
 /** Page-side helpers, installed once per page load (idempotent). */
@@ -441,6 +444,46 @@ function build(deps: McpDeps): McpServer {
         const id = db.createCrate(a.name ?? 'MCP crate');
         for (const t of a.trackIds ?? []) db.addToCrate(id, t);
         return { crateId: id };
+      }),
+  );
+  mcp.registerTool(
+    'mapping',
+    {
+      description:
+        'Controller mappings, for natural-language requests like "make pad 8 an echo out on deck 1". ops: learn (waits up to 15 s for the user to press/move a control; returns status/midino/kind) | bind {status, midino, group, key, kind: button|knob, file?} (adds the binding to a custom Mixxx .midi.xml, default "agent.custom.midi.xml"; buttons get an LED output) | list (custom mappings). Load a custom mapping from Preferences > Controllers.',
+      inputSchema: {
+        op: z.enum(['learn', 'bind', 'list']),
+        status: z.number().optional(),
+        midino: z.number().optional(),
+        group: z.string().optional(),
+        key: z.string().optional(),
+        kind: z.enum(['button', 'knob']).optional(),
+        file: z.string().optional(),
+      },
+    },
+    async (a) =>
+      safe(async () => {
+        const dir = deps.userMappingsDir();
+        if (a.op === 'list') {
+          const { readdir } = await import('node:fs/promises');
+          return (await readdir(dir).catch(() => [] as string[])).filter((f) => f.endsWith('.midi.xml'));
+        }
+        if (a.op === 'learn') {
+          return page(
+            deps,
+            `window.__dj.controllers.learnNext(15000).then((r) => { const m = r.messages[0]; return { device: r.device, status: m.status, midino: m.midino, kind: r.messages.every((x) => x.value === 0 || x.value === 127) || (m.status & 0xf0) === 0x90 ? 'button' : 'knob' }; })`,
+          );
+        }
+        if (a.status == null || a.midino == null || !a.group || !a.key) throw new Error('bind needs status, midino, group, key');
+        const file = (a.file ?? 'agent.custom.midi.xml').replace(/[^\w.\-]/g, '_');
+        const { readFile: rf, writeFile: wf, mkdir: mk } = await import('node:fs/promises');
+        await mk(dir, { recursive: true });
+        const path = join(dir, file.endsWith('.midi.xml') ? file : `${file}.midi.xml`);
+        const existing = await rf(path, 'utf8').catch(() => null);
+        const base = existing ? parseMidiMapping(existing) : emptyMapping('Agent mapping');
+        const next = applyLearned(base, { status: a.status, midino: a.midino }, { group: a.group, key: a.key }, a.kind ?? 'button');
+        await wf(path, serializeMapping(next), 'utf8');
+        return { file: path, controls: next.controls.length };
       }),
   );
   mcp.registerTool(

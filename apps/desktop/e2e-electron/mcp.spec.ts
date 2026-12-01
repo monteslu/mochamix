@@ -26,6 +26,11 @@ test('MCP: control get/set/list, suggest, plan (saved + queued), lists, autodj',
     expect(lists.playlists.map((p: { name: string }) => p.name)).toContain('MCP Set');
     const q = json(await mcp('autodj', { op: 'queue' }));
     expect(q.queue).toHaveLength(5);
+
+    // natural-language mapping: an agent binds pad note 0x91/0x18 to echo-out on deck 1
+    const bound = json(await mcp('mapping', { op: 'bind', status: 0x91, midino: 0x18, group: '[EffectRack1_EffectUnit1]', key: 'group_[Channel1]_enable', kind: 'button' }));
+    expect(bound.controls).toBe(2); // note-on + its note-off
+    expect(json(await mcp('mapping', { op: 'list' }))).toContain('agent.custom.midi.xml');
   } finally {
     await close();
   }

@@ -85,6 +85,7 @@ const api: DjApi = {
   drivesList: () => electron.ipcRenderer.invoke('drives:list'),
   libraryMissing: () => electron.ipcRenderer.invoke('library:missing'),
   librarySuggest: (id, limit) => electron.ipcRenderer.invoke('library:suggest', id, limit),
+  libraryPlanSet: (src, name) => electron.ipcRenderer.invoke('library:planSet', src, name),
   libraryRelinkFolder: () => electron.ipcRenderer.invoke('library:relinkFolder'),
   libraryDuplicates: () => electron.ipcRenderer.invoke('library:duplicates'),
   libraryWriteTrackFile: (id, bytes) => electron.ipcRenderer.invoke('library:writeTrackFile', id, bytes),

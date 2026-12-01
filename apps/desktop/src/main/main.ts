@@ -22,7 +22,7 @@ import { readFile, writeFile, mkdir, access, readdir, rm } from 'node:fs/promise
 import { existsSync, cpSync, renameSync, writeFileSync, statSync } from 'node:fs';
 import { dirname, join, normalize, basename, extname } from 'node:path';
 import { LibraryService } from './library-service.js';
-import type { QueryOptions } from '@dj/db';
+import { planSet, type QueryOptions } from '@dj/db';
 import type { StoredCue, TrackMetadataPatch } from '../shared/ipc.js';
 import { DriveWatcher } from './drive-watcher.js';
 import {
@@ -579,6 +579,14 @@ ipcMain.handle('library:writeTrackFile', async (_e, id: number, bytes: ArrayBuff
   return true;
 });
 ipcMain.handle('library:missing', () => getLibrary().db.listMissing());
+ipcMain.handle('library:planSet', (_e, src: { crateId?: number; playlistId?: number }, name: string) => {
+  const db = getLibrary().db;
+  const pool = src.crateId != null ? db.crateTracks(src.crateId) : db.playlistTracks(src.playlistId ?? -1);
+  const set = planSet(pool, (id) => db.playedAfter(id));
+  const playlistId = db.createPlaylist(name);
+  for (const t of set) db.addToPlaylist(playlistId, t.id);
+  return { playlistId, count: set.length };
+});
 ipcMain.handle('library:suggest', (_e, id: number, limit?: number) => getLibrary().db.suggestNext(id, limit ?? 30));
 ipcMain.handle('library:duplicates', () => getLibrary().db.findDuplicates());
 ipcMain.handle('library:relinkFolder', async () => {
@@ -859,6 +867,7 @@ app.whenReady().then(() => {
     query: (search) => getLibrary().query(search ? { search } : {}),
     recordingsDir: () => join(app.getPath('music'), 'MochaMix Recordings'),
     db: () => getLibrary().db,
+    userMappingsDir: () => userControllersDir(),
     // Progress goes to the window like a UI scan, so the library view refreshes when an
     // agent adds a folder.
     scan: async (dir) => {

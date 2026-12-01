@@ -29,6 +29,7 @@
     "@dj/audio-engine": "*",
     "@dj/codec": "*",
     "@dj/control-bus": "*",
+    "@dj/controller-host": "*",
     "@dj/db": "*",
     "@dj/interop": "*",
     "@dj/dsp-wasm": "*",

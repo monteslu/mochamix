@@ -307,6 +307,7 @@ export function makeBrowserDj(demo?: {
     drivesList: async () => [],
     libraryMissing: async () => [],
     librarySuggest: async () => [],
+    libraryPlanSet: async () => ({ playlistId: 0, count: 0 }),
     libraryRelinkFolder: async () => null,
     libraryDuplicates: async () => [],
     libraryWriteTrackFile: async () => false,

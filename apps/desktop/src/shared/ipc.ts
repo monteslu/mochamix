@@ -227,6 +227,8 @@ export interface DjApi {
   libraryWriteTrackFile: (id: number, bytes: ArrayBuffer) => Promise<boolean>;
   /** Ranked next-track suggestions for a seed track (key, tempo, history, genre). */
   librarySuggest: (id: number, limit?: number) => Promise<Array<{ track: LibTrack; score: number; why: string[] }>>;
+  /** Order a crate/playlist into a set (harmonic chain, rising tempo) saved as a new playlist. */
+  libraryPlanSet: (src: { crateId?: number; playlistId?: number }, name: string) => Promise<{ playlistId: number; count: number }>;
   // library hygiene
   libraryMissing: () => Promise<Array<{ id: number; location: string; filename: string; artist: string | null; title: string | null }>>;
   /** Pick a folder; missing tracks whose file name is found under it are relinked. */

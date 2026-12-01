@@ -1072,6 +1072,16 @@ export function Library(): React.JSX.Element {
                       icon: '🎚',
                       onClick: () => void window.dj.libraryPlaylistTracks(p.id).then(batchStems),
                     },
+                    {
+                      label: 'Reorder as a set (new playlist)',
+                      icon: '✦',
+                      onClick: () =>
+                        void window.dj.libraryPlanSet({ playlistId: p.id }, `${p.name} (set)`).then(async (r) => {
+                          setDbNote(`planned ${r.count} tracks into "${p.name} (set)"`);
+                          await loadPlaylists();
+                          setActivePlaylist(r.playlistId);
+                        }),
+                    },
                   ],
                 });
               }}
@@ -1161,6 +1171,16 @@ export function Library(): React.JSX.Element {
                           label: 'Generate stems for all tracks',
                           icon: '🎚',
                           onClick: () => void window.dj.libraryCrateTracks(c.id).then(batchStems),
+                        },
+                        {
+                          label: 'Plan a set from this crate',
+                          icon: '✦',
+                          onClick: () =>
+                            void window.dj.libraryPlanSet({ crateId: c.id }, `${c.name} (set)`).then(async (r) => {
+                              setDbNote(`planned ${r.count} tracks into "${c.name} (set)": harmonic order, rising tempo`);
+                              await loadPlaylists();
+                              setActivePlaylist(r.playlistId);
+                            }),
                         },
                         { separator: true },
                         { label: 'Rename…', icon: '✎', onClick: () => void renameCrate(c.id) },
