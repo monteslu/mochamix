@@ -27,6 +27,18 @@
       #scope {
         display: none;
       }
+      #video {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        background: #000;
+        display: none;
+      }
+      body.showing-video #video {
+        display: block;
+      }
       body.no-butterchurn #scope {
         display: block;
       }
@@ -62,6 +74,7 @@
   <body>
     <canvas id="viz"></canvas>
     <canvas id="scope"></canvas>
+    <video id="video" muted playsinline preload="auto"></video>
     <div id="meta"></div>
     <div id="status">waiting for data…</div>
     <!-- Butterchurn (MilkDrop) — loaded as globals window.butterchurn / window.butterchurnPresets.

@@ -19,7 +19,8 @@ import { app, BrowserWindow, ipcMain, dialog, protocol, net } from 'electron';
 import { startMcpServer } from './mcp-server.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readFile, writeFile, mkdir, access, readdir, rm } from 'node:fs/promises';
-import { existsSync, cpSync, renameSync, writeFileSync, statSync } from 'node:fs';
+import { existsSync, cpSync, renameSync, writeFileSync, statSync, createReadStream } from 'node:fs';
+import { Readable } from 'node:stream';
 import { dirname, join, normalize, basename, extname } from 'node:path';
 import { LibraryService } from './library-service.js';
 import { planSet, type QueryOptions } from '@dj/db';
@@ -201,6 +202,32 @@ function mimeForPath(p: string): string {
   return map[ext] ?? 'application/octet-stream';
 }
 
+const VIDEO_TYPES: Record<string, string> = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mkv': 'video/x-matroska' };
+
+async function serveMedia(id: number, request: Request): Promise<Response> {
+  const path = getLibrary().getTrack(id)?.location;
+  const type = path ? VIDEO_TYPES[extname(path).toLowerCase()] : undefined;
+  // stem files are .stem.mp4 audio containers, not videos
+  if (!path || !type || path.toLowerCase().endsWith('.stem.mp4')) return new Response('no video', { status: 404 });
+  let size: number;
+  try {
+    size = statSync(path).size;
+  } catch {
+    return new Response('missing', { status: 404 });
+  }
+  const m = /bytes=(\d*)-(\d*)/.exec(request.headers.get('range') ?? '');
+  const start = m && m[1] ? Number(m[1]) : 0;
+  const end = m && m[2] ? Math.min(size - 1, Number(m[2])) : size - 1;
+  if (start >= size || end < start) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+  const body = Readable.toWeb(createReadStream(path, { start, end })) as unknown as ReadableStream;
+  const headers = new Headers(ISOLATION_HEADERS);
+  headers.set('Content-Type', type);
+  headers.set('Accept-Ranges', 'bytes');
+  headers.set('Content-Length', String(end - start + 1));
+  if (m) headers.set('Content-Range', `bytes ${start}-${end}/${size}`);
+  return new Response(body, { status: m ? 206 : 200, headers });
+}
+
 function handleAppProtocol(request: Request): Promise<Response> {
   const url = new URL(request.url);
   // app://app/index.html → RENDERER_DIR/index.html
@@ -225,6 +252,10 @@ function handleAppProtocol(request: Request): Promise<Response> {
       })
       .catch((e) => new Response(`asset error: ${String(e)}`, { status: 502 }));
   }
+  // A library track's music video, for display windows (only library tracks, by id: no
+  // arbitrary paths). Byte ranges, because <video> seeks with them.
+  const media = /^\/media\/(\d+)$/.exec(pathname);
+  if (media) return serveMedia(Number(media[1]), request);
   // Prevent path traversal.
   const filePath = normalize(join(RENDERER_DIR, pathname));
   if (!filePath.startsWith(normalize(RENDERER_DIR))) {
@@ -401,11 +432,14 @@ ipcMain.handle('display:open', () => {
     backgroundColor: '#000000',
     title: 'MochaMix visualizer',
     autoHideMenuBar: true,
+    // headless (e2e): no display surface, render offscreen like the main window
+    show: !HEADLESS,
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       backgroundThrottling: false, // visuals must keep rendering when unfocused
+      offscreen: HEADLESS,
     },
   });
   if (isDev && process.env.VITE_DEV_SERVER_URL) {
@@ -415,12 +449,22 @@ ipcMain.handle('display:open', () => {
   }
   displayWindows.add(disp);
   disp.on('closed', () => displayWindows.delete(disp));
+  // control directives are one-off events: a display that was still loading (or opened
+  // later) would miss the conductor's choice, so replay the recent ones once it is up
+  disp.webContents.on('did-finish-load', () => {
+    for (const f of lastControls) disp.webContents.send('display:frame', f);
+  });
   return true;
 });
 // Producer (main renderer) → relay each frame to all display windows. Audio frames are
 // high-rate; this is a thin forward (no processing). The transferable Uint8Array is
 // structured-cloned over IPC.
+const lastControls: unknown[] = [];
 ipcMain.on('display:frame', (_e, frame: unknown) => {
+  if ((frame as { kind?: string }).kind === 'control') {
+    lastControls.push(frame);
+    if (lastControls.length > 16) lastControls.shift();
+  }
   for (const w of displayWindows) {
     if (!w.isDestroyed()) w.webContents.send('display:frame', frame);
   }

@@ -116,7 +116,6 @@ export class OutputEmitter {
       const g = deckGroup(d + 1);
       const sr = this.bus.get(MASTER, MasterKeys.sampleRate) || 48000;
       const frames = this.bus.get(g, DeckKeys.trackSamples);
-      const pos = this.bus.get(g, DeckKeys.playPosition); // 0..1
       const bpm = this.bus.get(g, DeckKeys.fileBpm);
       const st = getDeckTrack(d);
       const loaded = this.bus.get(g, DeckKeys.trackLoaded) > 0.5;
@@ -126,7 +125,10 @@ export class OutputEmitter {
         title: st.title ?? undefined,
         artist: st.artist ?? undefined,
         durationSec: frames > 0 ? frames / sr : undefined,
-        positionSec: frames > 0 ? (pos * frames) / sr : undefined,
+        // the frame being HEARD now (exact, latency included), so video lines up with audio
+        positionSec: frames > 0 ? this.engine.audibleFrame(d) / (this.bus.get(g, DeckKeys.trackSampleRate) || sr) : undefined,
+        rate: this.bus.get(g, DeckKeys.play) > 0.5 || this.bus.get(g, DeckKeys.vinylcontrolEnabled) > 0.5 ? this.bus.get(g, DeckKeys.rateRatio) : 0,
+        libraryId: st.libraryId ?? undefined,
         bpm: bpm > 0 ? bpm : undefined,
         key: st.key ?? undefined,
         beatPhase: this.bus.get(g, DeckKeys.beatDistance) || undefined,

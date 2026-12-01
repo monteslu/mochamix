@@ -53,7 +53,8 @@ export class OutputProducer {
 
   /** Publish current per-deck metadata (throttle this to a few Hz at the call site). */
   publishMeta(decks: DeckMeta[], masterDeck: number | undefined, nowMs: number): void {
-    const frame: MetaFrame = { kind: 'meta', decks, masterDeck, t: nowMs };
+    const epochMs = typeof performance !== 'undefined' ? performance.timeOrigin + performance.now() : Date.now();
+    const frame: MetaFrame = { kind: 'meta', decks, masterDeck, t: nowMs, epochMs };
     this.transport.send(frame);
   }
 

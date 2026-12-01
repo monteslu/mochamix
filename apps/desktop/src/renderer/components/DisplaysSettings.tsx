@@ -27,6 +27,8 @@ export function DisplaysSettings(): React.JSX.Element {
     if (preset.trim()) outputEmitter.control({ scope: 'all' }, { mode: 'preset', name: preset.trim() });
   };
   const sendOff = () => outputEmitter.control({ scope: 'all' }, { mode: 'off' });
+  // the on-air deck's music video, in sync; visuals when the track has no video
+  const sendVideo = () => outputEmitter.control({ scope: 'all' }, { mode: 'video', fallback: 'random' });
 
   return (
     <div className="prefs-panel">
@@ -66,6 +68,9 @@ export function DisplaysSettings(): React.JSX.Element {
             Tell displays what to show
           </h4>
           <div className="prefs-dir-actions">
+            <button onClick={sendVideo} title="Show the on-air deck's music video in sync (video files in your library); visuals for tracks without video">
+              🎬 Music video
+            </button>
             <button onClick={sendRandom}>🎲 Random</button>
             <button onClick={sendOff}>Blank</button>
           </div>

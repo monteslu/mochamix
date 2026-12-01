@@ -18,3 +18,4 @@ export { OutputProducer } from './producer.js';
 export { BroadcastChannelTransport } from './transports/broadcast-channel.js';
 export { IpcTransport, type IpcTransportOptions } from './transports/ipc.js';
 export { OutputConsumer, type ConsumerIdentity } from './consumer.js';
+export { videoTargetSec, videoSyncStep } from './video-sync.js';

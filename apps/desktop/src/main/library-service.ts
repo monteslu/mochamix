@@ -60,6 +60,10 @@ export class LibraryService {
     return this.db.queryTracks(opts);
   }
 
+  getTrack(id: number): TrackRow | undefined {
+    return this.db.getTrack(id);
+  }
+
   count(search?: string): number {
     return this.db.countTracks(search);
   }

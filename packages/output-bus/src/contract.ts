@@ -37,6 +37,11 @@ export interface MetaFrame {
   masterDeck?: number;
   /** Wall-clock-ish monotonic ms when emitted (display can estimate latency). */
   t: number;
+  /**
+   * Epoch ms (performance.timeOrigin + performance.now()) when emitted: comparable
+   * across processes on one machine, so a display can extrapolate positions exactly.
+   */
+  epochMs?: number;
 }
 
 export interface DeckMeta {
@@ -52,6 +57,10 @@ export interface DeckMeta {
   key?: string;
   /** 0..1 phase within the current beat (0 = on the beat) — for beat-synced visuals. */
   beatPhase?: number;
+  /** Playback speed ratio (signed; 1 = file tempo), for extrapolating position. */
+  rate?: number;
+  /** Library id of the loaded track: a display fetches its video at app://app/media/<id>. */
+  libraryId?: number;
 }
 
 /** Where a control directive applies. */
@@ -68,6 +77,8 @@ export type VizDirective =
   | { mode: 'random'; set?: string; everySec?: number }
   /** Play an ordered series of presets, advancing on `everySec` (or on track change). */
   | { mode: 'series'; names: string[]; everySec?: number; advanceOnTrack?: boolean }
+  /** Play the on-air deck's music video in sync (else the fallback visualization). */
+  | { mode: 'video'; fallback?: 'random' | 'off' }
   /** Stop / blank the display. */
   | { mode: 'off' };
 

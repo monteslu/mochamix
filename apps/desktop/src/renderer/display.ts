@@ -13,7 +13,7 @@
  * beat-synced preset changes.
  */
 
-import { OutputConsumer, IpcTransport, type VizDirective } from '@dj/output-bus';
+import { OutputConsumer, IpcTransport, videoTargetSec, videoSyncStep, type VizDirective } from '@dj/output-bus';
 
 declare global {
   interface Window {
@@ -45,6 +45,8 @@ const consumer = new OutputConsumer(
   new IpcTransport({ subscribe: (cb) => window.dj.onDisplayFrame((f) => cb(f as never)) }),
   { id: displayId },
 );
+// inspection hook (tests / devtools)
+(globalThis as Record<string, unknown>).__display = { consumer };
 
 // Latest master-bus bytes, fed into Butterchurn's patched analysers.
 let latestTime: Uint8Array | null = null;
@@ -189,13 +191,63 @@ function drawScopeFallback(samples: Uint8Array): void {
   scopeCtx.stroke();
 }
 
+// ── music video (directive mode 'video') ─────────────────────────────────────
+const video = document.getElementById('video') as HTMLVideoElement;
+/** library ids whose /media URL failed (not a video, missing): use the fallback */
+const noVideo = new Set<number>();
+let videoId: number | null = null;
+let lastOnAir: number | undefined;
+video.addEventListener('error', () => {
+  if (videoId != null) noVideo.add(videoId);
+  videoId = null;
+  video.removeAttribute('src');
+});
+
+/** Show and sync the on-air deck's video. Returns false when there is none to show. */
+function showVideo(): boolean {
+  const meta = consumer.latestMeta();
+  // while nothing plays (a pause), stay on the last on-air deck: hold its frame
+  if (meta?.masterDeck != null) lastOnAir = meta.masterDeck;
+  const m = meta?.masterDeck ?? lastOnAir;
+  const deck = m != null ? meta?.decks[m] : undefined;
+  const id = deck?.loaded ? deck.libraryId : undefined;
+  if (!meta || !deck || id == null || noVideo.has(id)) {
+    if (videoId != null) {
+      video.pause();
+      videoId = null;
+      video.removeAttribute('src');
+      video.load();
+    }
+    return false;
+  }
+  if (id !== videoId) {
+    videoId = id;
+    video.src = `/media/${id}`;
+  }
+  if (video.readyState < 1) return true; // loading: keep the screen on the video
+  const now = performance.timeOrigin + performance.now();
+  const target = videoTargetSec(deck, meta.epochMs ?? now, now);
+  const step = videoSyncStep(video.currentTime, target, deck.playing ? (deck.rate ?? 1) : 0);
+  if (step.seekTo != null) video.currentTime = step.seekTo;
+  if (video.playbackRate !== step.playbackRate) video.playbackRate = step.playbackRate;
+  if (step.paused && !video.paused) video.pause();
+  else if (!step.paused && video.paused) void video.play().catch(() => {});
+  return true;
+}
+
 function frame(now: number): void {
   requestAnimationFrame(frame);
   // pull the latest piped audio (newest-wins) for Butterchurn's patched analysers
   latestTime = consumer.latestAudio();
   if (latestTime && statusEl.textContent !== 'live') statusEl.textContent = 'live';
 
-  const directive = consumer.directive();
+  let directive = consumer.directive();
+  const videoOn = directive.mode === 'video' && showVideo();
+  document.body.classList.toggle('showing-video', videoOn);
+  if (videoOn) return; // the video is the picture: no MilkDrop rendering at all
+  if (directive.mode === 'video') {
+    directive = directive.fallback === 'off' ? { mode: 'off' } : { mode: 'random', everySec: 30 };
+  }
   if (directive.mode === 'off') {
     // Blank: stop driving Butterchurn (leaves the canvas dark) + clear the scope.
     if (scopeCtx) {
