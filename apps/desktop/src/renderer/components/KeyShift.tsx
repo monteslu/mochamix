@@ -12,15 +12,17 @@
 import { deck as deckGroup, DeckKeys } from '@dj/control-bus';
 import { formatKey, transposeKey, shortestStepsToCompatibleKey, areKeysCompatible } from '@dj/analysis';
 import { useKeyNotation } from '../key-notation.js';
-import { useControl, useControlValue } from '../dj-context.js';
+import { otherDeck } from '../deck-utils.js';
+import { useControl, useControlValue, useDj } from '../dj-context.js';
 
 export function KeyShift({ deckIndex }: { deckIndex: number }): React.JSX.Element | null {
+  const { bus } = useDj();
   const grp = deckGroup(deckIndex + 1);
   const [pitch, setPitch] = useControl(grp, DeckKeys.pitch);
   const fileKeyNum = useControlValue(grp, DeckKeys.fileKeyNum);
 
-  // The OTHER deck's detected key (for "match"). 2-deck layout.
-  const otherIndex = deckIndex === 0 ? 1 : 0;
+  // The OTHER deck's detected key (for "match"): with 4 decks, a playing deck across the crossfader.
+  const otherIndex = otherDeck(bus, deckIndex);
   const otherKeyNum = useControlValue(deckGroup(otherIndex + 1), DeckKeys.fileKeyNum);
 
   const notation = useKeyNotation();

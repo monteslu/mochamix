@@ -51,7 +51,8 @@ const HELPERS = `
       };
     },
     state() {
-      return { decks: [1, 2].map((n) => this.deckState(n)), crossfader: +get('[Master]', 'crossfader').toFixed(3), recording: dj.recording.isRecording() };
+      const nd = get('[App]', 'num_decks') || 2;
+      return { decks: Array.from({ length: nd }, (_, i) => this.deckState(i + 1)), crossfader: +get('[Master]', 'crossfader').toFixed(3), recording: dj.recording.isRecording() };
     },
     async load(n, trackId, path) {
       await dj.engine.start();
@@ -197,12 +198,12 @@ function build(deps: McpDeps): McpServer {
   mcp.registerTool(
     'deck',
     {
-      description: 'ops (deck 1|2): load {trackId|path} | cues {cues:[{n 1-36, seconds, label?}]} (set hotcues, e.g. Cheerion kgrd cues) | cue {cue} (jump to hotcue) | play | pause | start (jump to the start) | seek {position 0..1} | sync (match tempo+phase to the other deck) | syncLock {on} | rate {value -1..1} | volume {value 0..1} | keylock {on} | eq {low?, mid?, high?} (Mixxx scale: 1 = unity, 0 = kill, up to 4)',
+      description: 'ops (deck 1-4; 3/4 when the 4-deck layout is on): load {trackId|path} | cues {cues:[{n 1-36, seconds, label?}]} (set hotcues, e.g. Cheerion kgrd cues) | cue {cue} (jump to hotcue) | play | pause | start (jump to the start) | seek {position 0..1} | sync (match tempo+phase to the other deck) | syncLock {on} | rate {value -1..1} | volume {value 0..1} | keylock {on} | eq {low?, mid?, high?} (Mixxx scale: 1 = unity, 0 = kill, up to 4)',
       inputSchema: {
         op: z.enum(['load', 'play', 'pause', 'start', 'seek', 'sync', 'syncLock', 'rate', 'volume', 'keylock', 'eq', 'cues', 'cue']),
         cues: z.array(z.object({ n: z.number(), seconds: z.number(), label: z.string().optional() })).optional(),
         cue: z.number().optional(),
-        deck: z.number().int().min(1).max(2),
+        deck: z.number().int().min(1).max(4),
         trackId: z.number().optional(),
         path: z.string().optional(),
         position: z.number().optional(),

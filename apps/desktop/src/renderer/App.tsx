@@ -103,7 +103,7 @@ function Stage(): React.JSX.Element {
   }, [bus]);
 
   return (
-    <div className="app" data-theme={themeId}>
+    <div className={`app${NUM_DECKS === 4 ? " decks-4" : ""}`} data-theme={themeId}>
       <div className="titlebar">
         <span className="brand">MochaMix</span>
         <span className="build-stamp" title="renderer build time">
@@ -121,11 +121,25 @@ function Stage(): React.JSX.Element {
       {showPrefs && <Preferences onClose={() => setShowPrefs(false)} />}
       <WaveformBand />
       {showFx && <FxRack onClose={() => setShowFx(false)} />}
-      <main className="console">
+      <main className={`console${NUM_DECKS === 4 ? ' four' : ''}`}>
         <TempoFader deckIndex={0} side="left" />
-        <Deck deckIndex={0} side="left" />
+        {NUM_DECKS === 4 ? (
+          <div className="deck-column">
+            <Deck deckIndex={0} side="left" slim />
+            <Deck deckIndex={2} side="left" compact />
+          </div>
+        ) : (
+          <Deck deckIndex={0} side="left" />
+        )}
         <Mixer />
-        <Deck deckIndex={1} side="right" />
+        {NUM_DECKS === 4 ? (
+          <div className="deck-column">
+            <Deck deckIndex={1} side="right" slim />
+            <Deck deckIndex={3} side="right" compact />
+          </div>
+        ) : (
+          <Deck deckIndex={1} side="right" />
+        )}
         <TempoFader deckIndex={1} side="right" />
       </main>
       <Splitter />

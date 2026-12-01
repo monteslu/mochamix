@@ -7,8 +7,9 @@
 import { useEffect, useState } from 'react';
 import { deck as deckGroup, DeckKeys } from '@dj/control-bus';
 import { useDj } from '../dj-context.js';
+import { NUM_DECKS, setDeckCount } from '../deck-count.js';
 
-const DECK_GROUPS = [deckGroup(1), deckGroup(2)];
+const DECK_GROUPS = Array.from({ length: NUM_DECKS }, (_, i) => deckGroup(i + 1));
 
 export function DecksMixingSettings(): React.JSX.Element {
   const { bus } = useDj();
@@ -133,6 +134,7 @@ export function DecksMixingSettings(): React.JSX.Element {
         </span>
       </label>
       <EqTypeRow />
+      <DeckCountRow />
       <p className="prefs-note">
         Each deck has a key (Camelot, e.g. 8A). Use the ♯/♭ buttons on a deck to shift its
         key, or <strong>match</strong> to auto-shift it into a harmonically compatible key
@@ -163,6 +165,29 @@ function EqTypeRow(): React.JSX.Element {
       >
         <option value="isolator">Isolator (Linkwitz-Riley)</option>
         <option value="shelf">Shelving</option>
+      </select>
+    </label>
+  );
+}
+
+function DeckCountRow(): React.JSX.Element {
+  const [n, setN] = useState<2 | 4>(NUM_DECKS);
+  return (
+    <label className="prefs-row slider-row">
+      <span>
+        Decks
+        <small>4 decks adds decks 3 and 4 (compact, under 1 and 2; odd decks on the crossfader's left, even on the right) for 4-deck controllers. Applies after a restart.</small>
+      </span>
+      <select
+        value={n}
+        onChange={(e) => {
+          const v = e.target.value === '4' ? 4 : 2;
+          setN(v);
+          setDeckCount(v);
+        }}
+      >
+        <option value="2">2 decks</option>
+        <option value="4">4 decks</option>
       </select>
     </label>
   );

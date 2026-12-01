@@ -55,3 +55,24 @@ export function crossfaderGainForChannel(
   const { left, right } = getXfadeGains(position, curve, reverse);
   return orientation === 'left' ? left : right;
 }
+
+/**
+ * The deck to match against ("the other deck") when there may be 4: prefer a PLAYING deck
+ * on the opposite crossfader side, then any playing deck, then the paired deck (1<->2,
+ * 3<->4). Pure over the read callbacks.
+ */
+export function counterpartDeck(
+  d: number,
+  numDecks: number,
+  isPlaying: (deck: number) => boolean,
+  orientation: (deck: number) => number,
+): number {
+  if (numDecks <= 2) return d === 0 ? 1 : 0;
+  const others = Array.from({ length: numDecks }, (_, i) => i).filter((i) => i !== d);
+  const mySide = orientation(d);
+  const opposite = others.find((i) => isPlaying(i) && orientation(i) !== mySide && orientation(i) !== 1);
+  if (opposite !== undefined) return opposite;
+  const playing = others.find((i) => isPlaying(i));
+  if (playing !== undefined) return playing;
+  return d % 2 === 0 ? d + 1 : d - 1;
+}

@@ -22,12 +22,11 @@ const KNOWN_GAPS: Record<string, string> = {
   'EffectKeys.buttonParam1': 'no built-in effect exposes a button parameter yet',
   'EffectKeys.buttonParam2': 'no built-in effect exposes a button parameter yet',
   'EffectKeys.buttonParam3': 'no built-in effect exposes a button parameter yet',
-  'AppKeys.numSamplers': 'static count; samplers not implemented yet',
+  'AppKeys.numSamplers': 'static count published at boot (NUM_SAMPLERS)',
   'AppKeys.numPreviewDecks': 'static count; preview deck not implemented yet',
   'AppKeys.numMicrophones': 'static count published at boot (NUM_MICROPHONES)',
   'AppKeys.numAuxiliaries': 'static count published at boot (NUM_AUXILIARIES)',
   'InputKeys.orientation': 'mic/aux crossfader orientation not applied yet (inputs always go to the center)',
-  'AppKeys.numDecks': 'static count published at boot from standardControls(numDecks)',
 };
 
 function sourceFiles(dir: string, out: string[] = []): string[] {

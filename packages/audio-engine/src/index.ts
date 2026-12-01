@@ -53,6 +53,7 @@ export { VuMeter } from './vu-meter.js';
 export {
   getXfadeGains,
   crossfaderGainForChannel,
+  counterpartDeck,
   orientationFromValue,
   type Orientation,
 } from './crossfader.js';

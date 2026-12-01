@@ -34,7 +34,8 @@ import { BpmControl } from './bpm-control.js';
 import { RecordingControl } from './recording-control.js';
 import { loadTrackToDeck } from './track-loader.js';
 
-export const NUM_DECKS = 2;
+export { NUM_DECKS } from './deck-count.js';
+import { NUM_DECKS } from './deck-count.js';
 // 2 decks each carry 36 hotcues × 6 keys + loops + beatloops, so the surface is
 // large. 2048 Float64 slots = 16KB; trivially cheap, with ample headroom.
 const SAB_CAPACITY = 4096;
@@ -126,7 +127,7 @@ function buildRuntime(): {
   const analysis = new AnalysisService();
   const analysisQueue = new AnalysisQueue(engine, analysis);
   const stemQueue = new StemQueue(() =>
-    [1, 2].some((n) => bus.get(deck(n), DeckKeys.play) > 0.5),
+    Array.from({ length: NUM_DECKS }, (_, i) => i + 1).some((n) => bus.get(deck(n), DeckKeys.play) > 0.5),
   );
   const stemThumbnails = new StemThumbnailBackfill(engine);
   const controllers = new ControllerService(bus);

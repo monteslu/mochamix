@@ -18,9 +18,13 @@ import { loadTrackToDeck } from '../track-loader.js';
 interface Props {
   deckIndex: number; // 0-based
   side?: 'left' | 'right';
+  /** Decks 3/4 in the 4-deck layout: no platter, no pads (transport + overview only). */
+  compact?: boolean;
+  /** Decks 1/2 in the 4-deck layout: no platter (keeps the pads). */
+  slim?: boolean;
 }
 
-export function Deck({ deckIndex, side = 'left' }: Props): React.JSX.Element {
+export function Deck({ deckIndex, side = 'left', compact = false, slim = false }: Props): React.JSX.Element {
   const { engine, bus, analysis, started, start, bpmControl } = useDj();
   const grp = deckGroup(deckIndex + 1);
 
@@ -151,7 +155,7 @@ export function Deck({ deckIndex, side = 'left' }: Props): React.JSX.Element {
 
   return (
     <section
-      className={`deck ${side} ${dragOver ? 'drag-over' : ''}`}
+      className={`deck ${side} ${compact ? 'compact' : ''} ${dragOver ? 'drag-over' : ''}`}
       onDragOver={(e) => {
         e.preventDefault();
         if (!dragOver) setDragOver(true);
@@ -167,7 +171,7 @@ export function Deck({ deckIndex, side = 'left' }: Props): React.JSX.Element {
           track info stacked beside it filling the record's height. Transport goes BELOW
           the waveform (convention), not crammed in beside the record. */}
       <div className="deck-top">
-        <Platter deckIndex={deckIndex} coverUrl={deckTrack.coverUrl} />
+        {!compact && !slim && <Platter deckIndex={deckIndex} coverUrl={deckTrack.coverUrl} />}
         <div className="deck-info">
           <div className="deck-info-head">
             <span className="deck-label">{deckIndex + 1}</span>
@@ -319,7 +323,7 @@ export function Deck({ deckIndex, side = 'left' }: Props): React.JSX.Element {
         {/* Headphone cue (PFL) lives in the mixer channel strip now (below the fader). */}
       </div>
 
-      <PadGrid deckIndex={deckIndex} />
+      {!compact && <PadGrid deckIndex={deckIndex} />}
     </section>
   );
 }

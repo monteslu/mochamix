@@ -25,6 +25,9 @@ import { loadFileToSampler } from '../sampler-loader.js';
 import { setLibrarySelection } from '../library-selection.js';
 import { NUM_SAMPLERS } from '@dj/control-bus';
 
+/** LOAD column: one small button per deck. */
+const LOAD_COL_W = 24 + 26 * NUM_DECKS;
+
 /** Track color palette (Mixxx/rekordbox-style row colors), 0xRRGGBB. */
 const TRACK_COLORS: Array<{ name: string; rgb: number }> = [
   { name: 'Red', rgb: 0xe0484f },
@@ -782,7 +785,7 @@ export function Library(): React.JSX.Element {
   const visCols = COLUMNS.filter((c) => visible[c.id]);
   // Explicit table width = the two fixed utility cols (WAVE 112 + LOAD 72) + every VISIBLE
   // resizable column's width. Needed so table-layout:fixed honors the <col> widths.
-  const FIXED_COLS_W = 112 + 72;
+  const FIXED_COLS_W = 112 + LOAD_COL_W;
   const tableWidth = FIXED_COLS_W + visCols.reduce((sum, c) => sum + (widths[c.id] ?? 0), 0);
 
   // Header right-click → show/hide columns (Mixxx / rekordbox). Built from the full set so
@@ -1115,7 +1118,7 @@ export function Library(): React.JSX.Element {
             {visCols.map((c) => (
               <col key={c.id} style={{ width: `${widths[c.id]}px` }} />
             ))}
-            <col className="col-load" />
+            <col className="col-load" style={{ width: `${LOAD_COL_W}px` }} />
           </colgroup>
           <thead>
             <tr onContextMenu={openHeaderMenu} title="Right-click to show/hide columns">

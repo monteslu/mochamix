@@ -2740,3 +2740,40 @@ input[type='range'].vfader::-webkit-slider-thumb {
 .pad-mode {
   min-width: 44px;
 }
+
+/* ── 4-deck layout: decks 3/4 as compact decks under 1/2 ── */
+.deck-column {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+}
+.deck-column > .deck:first-child {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.deck.compact {
+  flex: 0 0 auto;
+  padding-top: 4px;
+  padding-bottom: 6px;
+}
+.console.four {
+  grid-template-columns: 44px minmax(0, 1fr) clamp(300px, 27vw, 420px) minmax(0, 1fr) 44px;
+}
+.console.four .mixer-strips {
+  grid-template-columns: 1fr 1fr auto 1fr 1fr;
+  gap: 3px;
+}
+.console.four .deck-column > .deck {
+  overflow: hidden;
+}
+/* 4 decks: shorter lanes by default (still resizable), and a compact deck 3/4 that hides
+   the key row so decks 1/2 keep their transport + pads. */
+.app.decks-4 .wf-scroll {
+  height: var(--wave-h, clamp(40px, 5.2vh, 64px));
+}
+.deck.compact .keyshift,
+.deck.compact .deck-artist {
+  display: none;
+}

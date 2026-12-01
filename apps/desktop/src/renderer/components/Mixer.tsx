@@ -6,6 +6,7 @@
  * the decks), matching Mixxx — the decks hold transport/cues/loops/waveform.
  */
 
+import { NUM_DECKS } from '../deck-count.js';
 import { useEffect } from 'react';
 import { MASTER, MasterKeys, deck as deckGroup, DeckKeys } from '@dj/control-bus';
 import { useControl, useDj } from '../dj-context.js';
@@ -58,10 +59,9 @@ export function Mixer(): React.JSX.Element {
   const { bus } = useDj();
   const [xfader, setXfader] = useControl(MASTER, MasterKeys.crossfader);
 
-  // Orient deck 1 left, deck 2 right so the crossfader blends them.
+  // Odd decks left, even decks right (Mixxx 4-deck default) so the crossfader blends them.
   useEffect(() => {
-    bus.set(deckGroup(1), DeckKeys.orientation, 0);
-    bus.set(deckGroup(2), DeckKeys.orientation, 2);
+    for (let d = 1; d <= NUM_DECKS; d++) bus.set(deckGroup(d), DeckKeys.orientation, d % 2 === 1 ? 0 : 2);
   }, [bus]);
 
   return (
@@ -69,12 +69,15 @@ export function Mixer(): React.JSX.Element {
       {/* MAIN output gain lives in the titlebar (Mixxx-style — keeps it out of the
           channel-strip stack so the mixer panel stays short). */}
       <div className="mixer-strips">
+        {/* 4 decks: 3 1 | 2 4 (Mixxx order: the main pair sits next to the meters) */}
+        {NUM_DECKS === 4 && <ChannelStrip deckIndex={2} />}
         <ChannelStrip deckIndex={0} />
         <div className="mixer-vus">
           <VuMeterBar deckIndex={0} />
           <VuMeterBar deckIndex={1} />
         </div>
         <ChannelStrip deckIndex={1} />
+        {NUM_DECKS === 4 && <ChannelStrip deckIndex={3} />}
       </div>
 
       <div className="mixer-bottom">

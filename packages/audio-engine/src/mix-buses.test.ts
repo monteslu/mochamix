@@ -61,3 +61,20 @@ describe('channel-pair device ids (multi-output interfaces)', () => {
     expect(parseChannelPair('abcdef')).toBeNull();
   });
 });
+
+import { counterpartDeck } from './crossfader.js';
+describe('counterpartDeck (4-deck "other deck")', () => {
+  const orient = (d: number) => (d % 2 === 0 ? 0 : 2); // 1,3 left; 2,4 right
+  it('2 decks: the other one', () => {
+    expect(counterpartDeck(0, 2, () => false, orient)).toBe(1);
+    expect(counterpartDeck(1, 2, () => false, orient)).toBe(0);
+  });
+  it('4 decks: a playing deck on the opposite side wins', () => {
+    expect(counterpartDeck(0, 4, (d) => d === 3, orient)).toBe(3);
+    expect(counterpartDeck(2, 4, (d) => d === 1 || d === 0, orient)).toBe(1);
+  });
+  it('4 decks, nothing playing: the paired deck', () => {
+    expect(counterpartDeck(2, 4, () => false, orient)).toBe(3);
+    expect(counterpartDeck(3, 4, () => false, orient)).toBe(2);
+  });
+});

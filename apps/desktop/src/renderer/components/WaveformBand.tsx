@@ -6,6 +6,7 @@
  * via rAF onto canvases (no React re-render per frame).
  */
 
+import { NUM_DECKS } from '../deck-count.js';
 import { memo, useEffect, useRef } from 'react';
 import { MASTER, MasterKeys } from '@dj/control-bus';
 import { useDj } from '../dj-context.js';
@@ -31,7 +32,7 @@ const DeckLane = memo(function DeckLane({
   }, [bus, deckIndex, framesPerPx]);
 
   return (
-    <div className={`wf-lane deck-${deckIndex === 0 ? 'a' : 'b'}`}>
+    <div className={`wf-lane deck-${deckIndex % 2 === 0 ? 'a' : 'b'}`}>
       <canvas ref={canvasRef} className="wf-scroll" height={90} />
     </div>
   );
@@ -81,8 +82,9 @@ export function WaveformBand(): React.JSX.Element {
   return (
     <section className="waveform-band" aria-label="Waveforms">
       <ZoomControl />
-      <DeckLane deckIndex={0} framesPerPx={90} />
-      <DeckLane deckIndex={1} framesPerPx={90} />
+      {Array.from({ length: NUM_DECKS }, (_, d) => (
+        <DeckLane key={d} deckIndex={d} framesPerPx={90} />
+      ))}
       <span
         className="wf-resize"
         onPointerDown={onResize}

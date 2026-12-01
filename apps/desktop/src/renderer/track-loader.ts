@@ -19,6 +19,7 @@ import type { AnalysisService } from './analysis-service.js';
 import { setDeckTrack } from './deck-state.js';
 import { cuePersistence, soundBounds } from './cue-persistence.js';
 import { setDeckAudio } from './deck-audio.js';
+import { otherDeck } from './deck-utils.js';
 
 // Load-time waveform peaks run IN THE ANALYSIS WORKER (off the main thread). The band-
 // split filtering (Bessel-4 low/mid/high) is heavy — a stem song needs it 6× (mixdown +
@@ -102,7 +103,6 @@ export interface LoadSource {
   libraryId?: number;
 }
 
-const NUM_DECKS = 2;
 
 /**
  * Auto key-match on load (opt-in, app setting 'autoMatchKey'). If enabled and the OTHER
@@ -119,8 +119,7 @@ async function maybeAutoMatchKey(bus: ControlBus, deckIndex: number, thisKey: nu
     return;
   }
   if (!on) return;
-  const otherIndex = deckIndex === 0 ? 1 : 0;
-  if (otherIndex >= NUM_DECKS) return;
+  const otherIndex = otherDeck(bus, deckIndex);
   const otherKey = bus.get(deckGroup(otherIndex + 1), DeckKeys.fileKeyNum);
   if (!otherKey) return; // other deck has no known key → nothing to match to
   const shift = shortestStepsToCompatibleKey(thisKey, otherKey);

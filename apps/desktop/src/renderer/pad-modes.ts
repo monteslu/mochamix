@@ -35,6 +35,7 @@ import {
 import { STEM_COLORS } from '@dj/waveform';
 import { EFFECT_CATALOG } from '@dj/audio-engine';
 import { shortestStepsToCompatibleKey, transposeKey } from '@dj/analysis';
+import { otherDeck } from './deck-utils.js';
 
 /** A single pad's spec for the current mode + deck. */
 export interface PadSpec {
@@ -175,9 +176,9 @@ const stemsMode: PadMode = {
         ...(i === 3
           ? [
               {
-                label: `Vocal swap with deck ${d === 0 ? 2 : 1}`,
+                label: `Vocal swap with deck ${otherDeck(bus, d) + 1}`,
                 icon: '⇄',
-                onClick: () => stemSwap(bus, d, d === 0 ? 1 : 0),
+                onClick: () => stemSwap(bus, d, otherDeck(bus, d)),
               },
             ]
           : []),

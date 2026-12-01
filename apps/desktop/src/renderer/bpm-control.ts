@@ -8,6 +8,7 @@
 
 import { deck as deckGroup, DeckKeys, type ControlBus } from '@dj/control-bus';
 import { getDeckTrack } from './deck-state.js';
+import { otherDeck } from './deck-utils.js';
 
 export interface BpmControlDeps {
   bus: ControlBus;
@@ -134,7 +135,7 @@ export class BpmControl {
   }
 
   private matchAlignment(d: number): void {
-    const other = d === 0 ? 1 : 0;
+    const other = otherDeck(this.deps.bus, d);
     const bl = this.beatLen(d);
     const obl = this.beatLen(other);
     if (bl <= 0 || obl <= 0 || other >= this.deps.numDecks) return;
