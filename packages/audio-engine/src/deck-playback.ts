@@ -182,10 +182,8 @@ export class DeckPlayback {
     this.position = 0;
     this.scalerCursor = 0;
     this.wasm.clearSource();
-    this.stemResamplers = [];
-    this.stemGains = [];
-    this.stemScratchL = null;
-    this.stemScratchR = null;
+    // Full stem teardown (scalers + cursors + pitch too, not just the resamplers).
+    this.clearStems();
     this.keylockScaler?.reset();
   }
 
@@ -216,6 +214,21 @@ export class DeckPlayback {
     this.scalerCursor = this.position; // scaler reads from the new spot after a jump
     // A seek invalidates the keylock scaler's buffered/primed state.
     this.keylockScaler?.reset();
+    this.realignStemScalers();
+  }
+
+  /**
+   * Re-prime the per-stem scalers at the authoritative position. EVERYTHING that
+   * moves `position` discontinuously (seek/cue, slip snap) MUST call this: the
+   * per-stem scalers read through their own cursors, so a missed realign leaves a
+   * keylocked stem deck PLAYING from the old spot while the published position
+   * (waveforms, overview, everything in the UI) shows the new one.
+   */
+  private realignStemScalers(): void {
+    for (let i = 0; i < this.stemScalers.length; i++) {
+      this.stemScalers[i]?.reset();
+      this.stemScalerCursor[i] = this.position;
+    }
   }
 
   seekFraction(fraction: number): void {
@@ -237,10 +250,7 @@ export class DeckPlayback {
     this.keylockScaler?.reset();
     // Stem decks have a scaler per stem; re-prime them and align their cursors to the
     // current position so the keylocked stem path starts clean (no stale buffer click).
-    for (let i = 0; i < this.stemScalers.length; i++) {
-      this.stemScalers[i]?.reset();
-      this.stemScalerCursor[i] = this.position;
-    }
+    this.realignStemScalers();
   }
 
   /** True when any stem has a manual key shift (so the scaler path is needed regardless
@@ -309,6 +319,8 @@ export class DeckPlayback {
     } else if (!enabled && this.slipEnabled) {
       this.position = Math.min(this.slipPosition, this.frames);
       this.scalerCursor = this.position;
+      this.keylockScaler?.reset();
+      this.realignStemScalers();
     }
     this.slipEnabled = enabled;
   }
