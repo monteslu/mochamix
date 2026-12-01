@@ -8,6 +8,7 @@
  */
 
 import { initCuePersistence, cuePersistence } from './cue-persistence.js';
+import { KeyboardService } from './keyboard-service.js';
 import {
   createContext,
   useContext,
@@ -49,6 +50,7 @@ export interface DjRuntime {
   outputEmitter: OutputEmitter;
   bpmControl: BpmControl;
   recordingControl: RecordingControl;
+  keyboard: KeyboardService;
   /** True once the AudioContext has been started (needs a user gesture). */
   started: boolean;
   start: () => Promise<void>;
@@ -68,6 +70,7 @@ function buildRuntime(): {
   outputEmitter: OutputEmitter;
   bpmControl: BpmControl;
   recordingControl: RecordingControl;
+  keyboard: KeyboardService;
 } {
   // Persist `persist:true` controls (keylock, smart fader, crossfader curve, etc.)
   // to localStorage so they survive restarts.
@@ -144,7 +147,16 @@ function buildRuntime(): {
     isRecording: () => recording.isRecording(),
     ensureStarted: () => engine.start(),
   });
+  // Computer keyboard → bus (Mixxx .kbd.cfg). User mapping + on/off from settings.
+  const keyboard = new KeyboardService(bus);
+  void window.dj?.settingsGet?.('keyboardMapping').then((cfg) => {
+    if (cfg) keyboard.setMapping(cfg);
+  });
+  void window.dj?.settingsGet?.('keyboardEnabled').then((v) => {
+    keyboard.enabled = v !== '0';
+  });
   const runtime = {
+    keyboard,
     bus,
     engine,
     analysis,
@@ -264,6 +276,7 @@ export function DjProvider({ children }: { children: ReactNode }): React.JSX.Ele
         outputEmitter: runtime.outputEmitter,
         bpmControl: runtime.bpmControl,
         recordingControl: runtime.recordingControl,
+        keyboard: runtime.keyboard,
         started,
         start,
       }}

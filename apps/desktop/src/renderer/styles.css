@@ -2476,3 +2476,49 @@ input[type='range'].vfader::-webkit-slider-thumb {
   border-color: var(--accent);
   color: var(--text);
 }
+
+/* ── keyboard preferences ── */
+.kbd-editor textarea {
+  width: 100%;
+  min-height: 280px;
+  box-sizing: border-box;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  padding: 8px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 11px;
+}
+.kbd-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px 18px;
+  margin-top: 14px;
+}
+.kbd-list h4 {
+  margin: 8px 0 4px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.kbd-list dl {
+  margin: 0;
+}
+.kbd-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  padding: 1px 0;
+  color: var(--text-dim);
+}
+.kbd-row dd {
+  margin: 0;
+}
+.kbd-row kbd {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  background: var(--panel-3, var(--panel-2));
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  padding: 0 4px;
+  color: var(--text);
+}
