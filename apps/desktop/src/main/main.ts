@@ -858,6 +858,7 @@ app.whenReady().then(() => {
     window: () => (mainWin.isDestroyed() ? null : mainWin),
     query: (search) => getLibrary().query(search ? { search } : {}),
     recordingsDir: () => join(app.getPath('music'), 'MochaMix Recordings'),
+    db: () => getLibrary().db,
     // Progress goes to the window like a UI scan, so the library view refreshes when an
     // agent adds a folder.
     scan: async (dir) => {

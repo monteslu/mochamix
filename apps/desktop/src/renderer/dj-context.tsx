@@ -10,6 +10,7 @@
 import { initCuePersistence, cuePersistence } from './cue-persistence.js';
 import { KeyboardService } from './keyboard-service.js';
 import { AutoDj } from './autodj.js';
+import { applyAutoCues } from './auto-cues.js';
 import { applyLatencyPreference, restoreRouting, restoreInputs } from './audio-routing.js';
 import {
   createContext,
@@ -217,6 +218,8 @@ function buildRuntime(): {
     // count + history are logged, exactly like a load from the library table.
     loadToDeck: (deckIndex: number, file: { name: string; data: ArrayBuffer; path?: string; isStem?: boolean }, libraryId?: number) =>
       loadTrackToDeck({ engine, bus, analysis }, deckIndex, { file, libraryId, coverPath: file.path }),
+    /** Phrase-analyze a deck and write auto cues (MCP autocues). */
+    autoCues: (deckIndex: number) => applyAutoCues(bus, deckIndex).map((c) => c.label),
     /** Name a hotcue (labels live off the bus) and persist it. */
     setCueLabel: (deckIndex: number, hotcueIndex: number, label: string | null) =>
       cuePersistence()?.setLabel(deckIndex, hotcueIndex, label),

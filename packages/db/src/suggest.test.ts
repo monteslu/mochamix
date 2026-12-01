@@ -41,3 +41,24 @@ describe('Radar scoring', () => {
     expect(db.playedAfter(seed).get(usual)).toBe(2);
   });
 });
+
+import { planSet } from './suggest.js';
+describe('set planner', () => {
+  it('starts slow, chains compatible keys, rises in tempo, respects length', () => {
+    const db = new LibraryDb(':memory:');
+    const add = (title: string, bpm: number, key: string) => {
+      const id = db.upsertTrack({ location: `/m/${title}.mp3`, title, duration: 300 } as never);
+      db.setAnalysis(id, { bpm, key });
+    };
+    add('a', 122, '8A');
+    add('b', 124, '9A');
+    add('c', 126, '10A');
+    add('d', 120, '7A');
+    add('e', 128, '10A');
+    const set = planSet(db.queryTracks(), (id) => db.playedAfter(id), { maxMinutes: 21 });
+    expect(set[0]!.title).toBe('d'); // slowest first
+    expect(set.length).toBe(5); // 4 x 5 min = 20 < 21, so a 5th track is added
+    for (let i = 1; i < set.length; i++) expect(set[i]!.bpm).toBeGreaterThanOrEqual(set[i - 1]!.bpm - 0.01);
+    expect(planSet(db.queryTracks(), (id) => db.playedAfter(id), { maxTracks: 2 })).toHaveLength(2);
+  });
+});

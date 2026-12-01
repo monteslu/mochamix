@@ -15,7 +15,7 @@ import type { BrowserWindow } from 'electron';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
-import type { TrackRow } from '@dj/db';
+import { planSet, type TrackRow, type LibraryDb } from '@dj/db';
 
 export interface McpDeps {
   window(): BrowserWindow | null;
@@ -23,6 +23,8 @@ export interface McpDeps {
   recordingsDir(): string;
   /** Add a folder to the library (scan); its tracks are analyzed in the background. */
   scan(dir: string): Promise<unknown>;
+  /** The library database (suggestions, set planning, playlists, crates). */
+  db(): LibraryDb;
 }
 
 /** Page-side helpers, installed once per page load (idempotent). */
@@ -173,7 +175,12 @@ async function safe(fn: () => Promise<unknown>) {
 function build(deps: McpDeps): McpServer {
   const mcp = new McpServer(
     { name: 'mochamix', version: '0.1.0' },
-    { instructions: 'MochaMix is a two-deck DJ app. Decks are 1 and 2. Typical loop: library search -> deck load -> deck play -> mix transition {from, to, bars, record:true} -> record stop (a WAV you can measure).' },
+    {
+      instructions:
+        'MochaMix is a DJ app (2 decks, or 4 when enabled). Typical loop: library search -> deck load -> deck play -> mix transition {from, to, bars, record:true} -> record stop (a WAV you can measure). ' +
+        'Prep: suggest {trackId} for what to play next, plan {crateId|playlistId|search, minutes} to build an ordered set (save it as a playlist or queue it to Auto DJ), autocues {deck} to mark intro/drop/break/outro, stems {trackId} to generate stems. ' +
+        'Anything else: control get/set any Mixxx-style [group],key (e.g. [EffectRack1_EffectUnit1],mix, [Sampler1],cue_gotoandplay, [AutoDJ],enabled).',
+    },
   );
   mcp.registerTool('status', { description: 'Decks (loaded, playing, position, bpm, rate, volume, keylock, sync, eq), crossfader, recording.', inputSchema: {} }, async () =>
     safe(() => page(deps, 'window.__mcp.state()')),
@@ -318,6 +325,122 @@ function build(deps: McpDeps): McpServer {
           return { transitions: log.length, recording, log };
         }
         return page(deps, `window.__mcp.transition(${from}, ${to}, ${Number(a.bars ?? 16)}, ${a.record ? 'true' : 'false'}, ${a.smartFader ? 'true' : 'false'}, ${Number(a.cue ?? 0)})`);
+      }),
+  );
+  mcp.registerTool(
+    'control',
+    {
+      description:
+        'Generic access to every control on the bus (Mixxx names). ops: get {group, key} | set {group, key, value} | list {group} (keys + values in a group, e.g. "[Channel1]", "[Master]", "[EffectRack1_EffectUnit1]", "[Sampler1]", "[AutoDJ]").',
+      inputSchema: { op: z.enum(['get', 'set', 'list']), group: z.string(), key: z.string().optional(), value: z.number().optional() },
+    },
+    async (a) =>
+      safe(async () => {
+        const g = JSON.stringify(a.group);
+        if (a.op === 'list')
+          return page(deps, `window.__dj.bus.list ? window.__dj.bus.list(${g}) : null`);
+        if (!a.key) throw new Error('key is required');
+        const k = JSON.stringify(a.key);
+        const known = await page<boolean>(deps, `!!window.__dj.bus.registration(${g}, ${k})`);
+        if (!known) throw new Error(`unknown control ${a.group},${a.key}`);
+        if (a.op === 'set') await page(deps, `window.__dj.bus.set(${g}, ${k}, ${Number(a.value ?? 0)})`);
+        return { group: a.group, key: a.key, value: await page(deps, `window.__dj.bus.get(${g}, ${k})`) };
+      }),
+  );
+  mcp.registerTool(
+    'suggest',
+    { description: 'What to play after a track: ranked by harmonic key, tempo (half/double aware), what this DJ has played after it before, genre, rating. {trackId, limit?}', inputSchema: { trackId: z.number(), limit: z.number().optional() } },
+    async (a) =>
+      safe(async () =>
+        deps
+          .db()
+          .suggestNext(a.trackId, a.limit ?? 15)
+          .map((s) => ({ id: s.track.id, artist: s.track.artist, title: s.track.title, bpm: +s.track.bpm.toFixed(2), key: s.track.key, score: +s.score.toFixed(3), why: s.why })),
+      ),
+  );
+  mcp.registerTool(
+    'plan',
+    {
+      description:
+        'Build an ordered set (harmonic chain, gently rising tempo) from a crate, playlist or search. {crateId? | playlistId? | search?, minutes?, maxTracks?, startTrackId?, saveAs? (playlist name), queueAutoDj?}',
+      inputSchema: {
+        crateId: z.number().optional(),
+        playlistId: z.number().optional(),
+        search: z.string().optional(),
+        minutes: z.number().optional(),
+        maxTracks: z.number().optional(),
+        startTrackId: z.number().optional(),
+        saveAs: z.string().optional(),
+        queueAutoDj: z.boolean().optional(),
+      },
+    },
+    async (a) =>
+      safe(async () => {
+        const db = deps.db();
+        const pool =
+          a.crateId != null ? db.crateTracks(a.crateId) : a.playlistId != null ? db.playlistTracks(a.playlistId) : db.queryTracks({ search: a.search ?? '' });
+        const set = planSet(pool, (id) => db.playedAfter(id), { startId: a.startTrackId, maxTracks: a.maxTracks, maxMinutes: a.minutes });
+        let playlistId: number | null = null;
+        if (a.saveAs) {
+          playlistId = db.createPlaylist(a.saveAs);
+          for (const t of set) db.addToPlaylist(playlistId, t.id);
+        }
+        if (a.queueAutoDj) await page(deps, `window.__dj.autodj.add(${JSON.stringify(set.map((t) => t.id))})`);
+        return {
+          playlistId,
+          minutes: +(set.reduce((m, t) => m + (t.duration ?? 0), 0) / 60).toFixed(1),
+          tracks: set.map((t) => ({ id: t.id, artist: t.artist, title: t.title, bpm: +t.bpm.toFixed(1), key: t.key })),
+        };
+      }),
+  );
+  mcp.registerTool(
+    'autodj',
+    { description: 'Auto DJ. ops: queue (list) | add {trackIds} | clear | start | stop | fadeNow | skip', inputSchema: { op: z.enum(['queue', 'add', 'clear', 'start', 'stop', 'fadeNow', 'skip']), trackIds: z.array(z.number()).optional() } },
+    async (a) =>
+      safe(async () => {
+        const act: Record<string, string> = {
+          add: `window.__dj.autodj.add(${JSON.stringify(a.trackIds ?? [])})`,
+          clear: 'window.__dj.autodj.setQueue([])',
+          start: "window.__dj.bus.set('[AutoDJ]', 'enabled', 1)",
+          stop: "window.__dj.bus.set('[AutoDJ]', 'enabled', 0)",
+          fadeNow: "window.__dj.bus.set('[AutoDJ]', 'fade_now', 1)",
+          skip: "window.__dj.bus.set('[AutoDJ]', 'skip_next', 1)",
+        };
+        if (act[a.op]) await page(deps, act[a.op]!);
+        return { queue: await page(deps, 'window.__dj.autodj.queue'), enabled: await page(deps, "window.__dj.bus.get('[AutoDJ]', 'enabled') > 0.5") };
+      }),
+  );
+  mcp.registerTool(
+    'autocues',
+    { description: 'Phrase-analyze the track on a deck and write Intro / Vocal in / Drop / Break / Outro hot cues into its empty slots. {deck}', inputSchema: { deck: z.number().int().min(1).max(4) } },
+    async (a) => safe(() => page(deps, `window.__dj.autoCues(${a.deck - 1})`)),
+  );
+  mcp.registerTool(
+    'stems',
+    { description: 'Queue stem generation (drums/bass/other/vocals .stem.mp4) for library tracks, on this machine\'s GPU. {trackIds}', inputSchema: { trackIds: z.array(z.number()) } },
+    async (a) =>
+      safe(async () => {
+        await page(deps, `(async () => { await window.__dj.engine.start(); for (const id of ${JSON.stringify(a.trackIds)}) window.__dj.stemQueue.enqueue(id); return true; })()`);
+        return { queued: a.trackIds.length };
+      }),
+  );
+  mcp.registerTool(
+    'lists',
+    { description: 'Playlists and crates. ops: list | tracks {playlistId|crateId} | createPlaylist {name, trackIds?} | createCrate {name, trackIds?}', inputSchema: { op: z.enum(['list', 'tracks', 'createPlaylist', 'createCrate']), name: z.string().optional(), playlistId: z.number().optional(), crateId: z.number().optional(), trackIds: z.array(z.number()).optional() } },
+    async (a) =>
+      safe(async () => {
+        const db = deps.db();
+        const brief = (rows: TrackRow[]) => rows.map((t) => ({ id: t.id, artist: t.artist, title: t.title, bpm: +t.bpm.toFixed(1), key: t.key }));
+        if (a.op === 'list') return { playlists: db.listPlaylists(), crates: db.listCrates() };
+        if (a.op === 'tracks') return brief(a.crateId != null ? db.crateTracks(a.crateId) : db.playlistTracks(a.playlistId ?? -1));
+        if (a.op === 'createPlaylist') {
+          const id = db.createPlaylist(a.name ?? 'MCP playlist');
+          for (const t of a.trackIds ?? []) db.addToPlaylist(id, t);
+          return { playlistId: id };
+        }
+        const id = db.createCrate(a.name ?? 'MCP crate');
+        for (const t of a.trackIds ?? []) db.addToCrate(id, t);
+        return { crateId: id };
       }),
   );
   mcp.registerTool(

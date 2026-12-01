@@ -170,3 +170,13 @@ describe('standardControls', () => {
     expect(Math.max(...indices)).toBe(indices.length - 1);
   });
 });
+
+describe('ControlBus.list', () => {
+  it('returns every key in a group with its value', () => {
+    const bus = new ControlBus();
+    bus.define({ group: '[X]', key: 'a', default: 1 });
+    bus.define({ group: '[X]', key: 'b', default: 2 });
+    bus.define({ group: '[Y]', key: 'a', default: 3 });
+    expect(bus.list('[X]')).toEqual({ a: 1, b: 2 });
+  });
+});

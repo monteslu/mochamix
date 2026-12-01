@@ -251,6 +251,15 @@ export class ControlBus {
     }
   }
 
+  /** Every control in a group with its current value (introspection: MCP, debugging). */
+  list(group: Group): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const reg of this.byIndex) {
+      if (reg && reg.group === group) out[reg.key] = this.get(group, reg.key);
+    }
+    return out;
+  }
+
   /** Resolve a control's registration (for the index, range, etc.). */
   registration(group: Group, key: Key): RegisteredControl | undefined {
     return this.byId.get(controlId(group, key));

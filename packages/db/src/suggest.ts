@@ -76,3 +76,46 @@ export function rankSuggestions(
   }
   return out.sort((a, b) => b.score - a.score).slice(0, limit);
 }
+
+/**
+ * Set planner: order `pool` into a set. Starts from `startId` (else the slowest track, so
+ * the set can build), then repeatedly takes the best-scoring follow-up (key, tempo, the
+ * DJ's history), with a nudge toward the same or slightly higher tempo so energy rises.
+ * Stops at `maxTracks` or `maxMinutes`. Pure over the rows + a history lookup.
+ */
+export function planSet(
+  pool: readonly TrackRow[],
+  playedAfter: (id: number) => ReadonlyMap<number, number>,
+  opts: { startId?: number; maxTracks?: number; maxMinutes?: number } = {},
+): TrackRow[] {
+  const left = new Map(pool.map((t) => [t.id, t]));
+  const first =
+    (opts.startId != null ? left.get(opts.startId) : undefined) ??
+    [...left.values()].filter((t) => t.bpm > 0).sort((a, b) => a.bpm - b.bpm)[0] ??
+    [...left.values()][0];
+  if (!first) return [];
+  const out: TrackRow[] = [first];
+  left.delete(first.id);
+  let minutes = (first.duration ?? 0) / 60;
+  const maxTracks = opts.maxTracks ?? Infinity;
+  const maxMinutes = opts.maxMinutes ?? Infinity;
+  while (left.size && out.length < maxTracks && minutes < maxMinutes) {
+    const cur = out[out.length - 1]!;
+    const ranked = rankSuggestions(cur, [...left.values()], playedAfter(cur.id), left.size);
+    let pick = ranked[0]?.track;
+    let bestScore = -Infinity;
+    for (const r of ranked) {
+      const rising = cur.bpm > 0 && r.track.bpm >= cur.bpm * 0.995 && r.track.bpm <= cur.bpm * 1.06 ? 0.08 : 0;
+      if (r.score + rising > bestScore) {
+        bestScore = r.score + rising;
+        pick = r.track;
+      }
+    }
+    // nothing compatible left: continue with the closest tempo so the set does not stop
+    pick ??= [...left.values()].sort((a, b) => Math.abs(a.bpm - cur.bpm) - Math.abs(b.bpm - cur.bpm))[0]!;
+    out.push(pick);
+    left.delete(pick.id);
+    minutes += (pick.duration ?? 0) / 60;
+  }
+  return out;
+}
