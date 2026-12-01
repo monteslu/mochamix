@@ -83,6 +83,8 @@ const api: DjApi = {
   libraryCratesForTrack: (t) => electron.ipcRenderer.invoke('library:cratesForTrack', t),
   libraryHistory: () => electron.ipcRenderer.invoke('library:history'),
   drivesList: () => electron.ipcRenderer.invoke('drives:list'),
+  libraryImportFile: (sr) => electron.ipcRenderer.invoke('library:importFile', sr),
+  libraryExportFile: (fmt, sr, scope) => electron.ipcRenderer.invoke('library:exportFile', fmt, sr, scope),
   onDrivesChanged: (cb) => {
     const listener = (_e: unknown, d: unknown) => cb(d as never);
     electron.ipcRenderer.on('drives:changed', listener);

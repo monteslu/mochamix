@@ -305,6 +305,8 @@ export function makeBrowserDj(demo?: {
     libraryCratesForTrack: async () => [],
     libraryHistory: async () => [],
     drivesList: async () => [],
+    libraryImportFile: async () => null,
+    libraryExportFile: async () => null,
     onDrivesChanged: () => () => {},
     driveImport: async () => ({ tracks: 0, cues: 0, playlists: 0 }),
     libraryUpdateTrack: async () => {},

@@ -14,7 +14,19 @@ import {
   CUE_KIND_TO_CUE_TYPE,
   secToFrames,
   readRekordboxUsb,
+  detectFormat,
+  parseRekordboxXml,
+  writeRekordboxXml,
+  parseTraktorNml,
+  writeTraktorNml,
+  parseItunesXml,
+  parseM3u,
+  writeM3u,
+  parseCsv,
+  writeCsv,
   type InteropLibrary,
+  type InteropTrack,
+  type InteropCue,
 } from '@dj/interop';
 import type { LibraryDb } from '@dj/db';
 import type { DjDrive } from '../shared/ipc.js';
@@ -144,4 +156,111 @@ export function importInterop(db: LibraryDb, lib: InteropLibrary, sampleRate: nu
     playlists++;
   }
   return { tracks: lib.tracks.length, cues: cueCount, playlists };
+}
+
+// ── Library files: import any supported format, export rekordbox / Traktor / M3U / CSV ──
+
+/** Parse a library/playlist file by content + name. */
+export function parseLibraryFile(name: string, bytes: Uint8Array, dir: string): InteropLibrary {
+  const fmt = detectFormat(name, bytes.subarray(0, 4096));
+  const text = () => new TextDecoder('utf-8').decode(bytes);
+  switch (fmt) {
+    case 'rekordbox-xml':
+      return parseRekordboxXml(text());
+    case 'traktor-nml':
+      return parseTraktorNml(text());
+    case 'itunes-xml':
+      return parseItunesXml(text());
+    case 'm3u':
+      return parseM3u(text(), { baseDir: dir, name: name.replace(/\.[^.]+$/, '') });
+    case 'csv':
+      return parseCsv(text(), { name: name.replace(/\.[^.]+$/, '') });
+    case 'serato-crate':
+      return { tracks: [], playlists: [seratoCrateToPlaylist(name, bytes, '/')] };
+    case 'serato-database':
+      return { tracks: parseSeratoDatabase(bytes, '/'), playlists: [] };
+    default:
+      throw new Error(`Unrecognized library file: ${name}`);
+  }
+}
+
+const CUE_TYPE_TO_KIND: Record<number, InteropCue['kind']> = { 1: 'hotcue', 2: 'main', 4: 'loop', 6: 'intro', 7: 'outro' };
+
+/** The MochaMix library (or one playlist/crate) as an interop library. */
+export function exportInterop(
+  db: LibraryDb,
+  sampleRate: number,
+  scope: { playlistId?: number; crateId?: number } = {},
+): InteropLibrary {
+  const rows =
+    scope.playlistId != null
+      ? db.playlistTracks(scope.playlistId)
+      : scope.crateId != null
+        ? db.crateTracks(scope.crateId)
+        : db.queryTracks();
+  const seen = new Set<number>();
+  const tracks: InteropTrack[] = [];
+  for (const r of rows) {
+    if (seen.has(r.id)) continue;
+    seen.add(r.id);
+    const cues: InteropCue[] = db.getCues(r.id).flatMap((c) => {
+      const kind = CUE_TYPE_TO_KIND[c.type];
+      if (!kind) return [];
+      const startSec = c.position / sampleRate;
+      return [
+        {
+          kind,
+          index: kind === 'hotcue' || kind === 'loop' ? c.hotcue : -1,
+          startSec,
+          ...(c.length > 0 ? { endSec: (c.position + c.length) / sampleRate } : {}),
+          ...(c.label ? { label: c.label } : {}),
+          ...(c.color != null ? { color: c.color } : {}),
+        },
+      ];
+    });
+    tracks.push({
+      location: r.location,
+      ...(r.title ? { title: r.title } : {}),
+      ...(r.artist ? { artist: r.artist } : {}),
+      ...(r.album ? { album: r.album } : {}),
+      ...(r.genre ? { genre: r.genre } : {}),
+      ...(r.comment ? { comment: r.comment } : {}),
+      ...(r.year && Number(r.year) ? { year: Number(r.year) } : {}),
+      ...(r.rating ? { rating: r.rating } : {}),
+      ...(r.bpm > 0 ? { bpm: r.bpm } : {}),
+      ...(r.key ? { key: r.key } : {}),
+      ...(r.duration ? { durationSec: r.duration } : {}),
+      ...(r.color != null ? { color: r.color } : {}),
+      ...(r.bpm > 0 && r.firstBeatFrame >= 0 ? { firstBeatSec: r.firstBeatFrame / sampleRate } : {}),
+      ...(r.timesPlayed ? { playCount: r.timesPlayed } : {}),
+      cues,
+    });
+  }
+  const playlists: InteropLibrary['playlists'] = [];
+  if (scope.playlistId != null || scope.crateId != null) {
+    playlists.push({ name: 'MochaMix export', path: [], trackLocations: rows.map((r) => r.location), kind: 'playlist' });
+  } else {
+    for (const p of db.listPlaylists()) {
+      playlists.push({ name: p.name, path: [], trackLocations: db.playlistTracks(p.id).map((t) => t.location), kind: 'playlist' });
+    }
+    for (const c of db.listCrates()) {
+      playlists.push({ name: c.name, path: [], trackLocations: db.crateTracks(c.id).map((t) => t.location), kind: 'crate' });
+    }
+  }
+  return { tracks, playlists };
+}
+
+export type ExportFormat = 'rekordbox-xml' | 'traktor-nml' | 'm3u' | 'csv';
+
+export function writeLibraryFile(lib: InteropLibrary, format: ExportFormat): string {
+  switch (format) {
+    case 'rekordbox-xml':
+      return writeRekordboxXml(lib);
+    case 'traktor-nml':
+      return writeTraktorNml(lib);
+    case 'm3u':
+      return writeM3u(lib.playlists[0] ?? { name: 'MochaMix', path: [], trackLocations: lib.tracks.map((t) => t.location), kind: 'playlist' }, lib.tracks);
+    case 'csv':
+      return writeCsv(lib.playlists[0] ?? { name: 'MochaMix', path: [], trackLocations: lib.tracks.map((t) => t.location), kind: 'playlist' }, lib.tracks);
+  }
 }

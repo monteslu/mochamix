@@ -25,7 +25,14 @@ import { LibraryService } from './library-service.js';
 import type { QueryOptions } from '@dj/db';
 import type { StoredCue, TrackMetadataPatch } from '../shared/ipc.js';
 import { DriveWatcher } from './drive-watcher.js';
-import { readDriveLibrary, importInterop } from './drive-library.js';
+import {
+  readDriveLibrary,
+  importInterop,
+  parseLibraryFile,
+  exportInterop,
+  writeLibraryFile,
+  type ExportFormat,
+} from './drive-library.js';
 import { isWebGpuPath, resolveWebGpuPath, ensureModel } from '@dj/stems/asset-server';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -561,6 +568,41 @@ ipcMain.handle('drives:list', () => {
   driveWatcher.poll();
   return driveWatcher.drives;
 });
+ipcMain.handle('library:importFile', async (_e, sampleRate: number) => {
+  const r = await dialog.showOpenDialog({
+    title: 'Import a DJ library or playlist',
+    properties: ['openFile', 'multiSelections'],
+    filters: [
+      { name: 'DJ libraries & playlists', extensions: ['xml', 'nml', 'm3u', 'm3u8', 'csv', 'crate'] },
+      { name: 'All files', extensions: ['*'] },
+    ],
+  });
+  if (r.canceled || !r.filePaths.length) return null;
+  const total = { tracks: 0, cues: 0, playlists: 0 };
+  for (const p of r.filePaths) {
+    const lib = parseLibraryFile(basename(p), new Uint8Array(await readFile(p)), dirname(p));
+    const s = importInterop(getLibrary().db, lib, sampleRate || 48000);
+    total.tracks += s.tracks;
+    total.cues += s.cues;
+    total.playlists += s.playlists;
+  }
+  return total;
+});
+ipcMain.handle(
+  'library:exportFile',
+  async (_e, format: ExportFormat, sampleRate: number, scope?: { playlistId?: number; crateId?: number }) => {
+    const ext = { 'rekordbox-xml': 'xml', 'traktor-nml': 'nml', m3u: 'm3u8', csv: 'csv' }[format];
+    const r = await dialog.showSaveDialog({
+      title: 'Export library',
+      defaultPath: join(app.getPath('documents'), `mochamix-${format}.${ext}`),
+      filters: [{ name: format, extensions: [ext] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    const lib = exportInterop(getLibrary().db, sampleRate || 48000, scope ?? {});
+    await writeFile(r.filePath, writeLibraryFile(lib, format), 'utf8');
+    return r.filePath;
+  },
+);
 ipcMain.handle('drives:import', async (_e, root: string, sampleRate: number) => {
   const drive = driveWatcher.drives.find((d) => d.root === root);
   if (!drive) throw new Error(`no DJ drive mounted at ${root}`);

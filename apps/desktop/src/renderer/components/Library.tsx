@@ -148,6 +148,7 @@ export function Library(): React.JSX.Element {
     useColumns();
 
   const [dbError, setDbError] = useState<string | null>(null);
+  const [dbNote, setDbNote] = useState<string | null>(null);
 
   // Playlists: the sidebar list + which one is active (null = All Tracks). When a playlist is
   // active, refresh() loads its tracks (in playlist order) instead of the full library query.
@@ -740,6 +741,44 @@ export function Library(): React.JSX.Element {
             ↻ sync
           </button>
         )}
+        {!IS_WEB && (
+          <button
+            title="Import rekordbox XML, Traktor NML, Apple Music XML, Serato crates, M3U or CSV; export to rekordbox / Traktor / M3U / CSV"
+            onClick={(e) => {
+              const sr = bus.get(MASTER, MasterKeys.sampleRate);
+              const scope =
+                view.kind === 'playlist' ? { playlistId: view.id } : view.kind === 'crate' ? { crateId: view.id } : {};
+              const what = view.kind === 'playlist' || view.kind === 'crate' ? 'this list' : 'the library';
+              const exp = (f: 'rekordbox-xml' | 'traktor-nml' | 'm3u' | 'csv') => () =>
+                void window.dj.libraryExportFile(f, sr, scope).then((p) => p && setDbNote(`exported ${p}`));
+              setCtxMenu({
+                x: e.clientX,
+                y: e.clientY,
+                items: [
+                  {
+                    label: 'Import library / playlist file…',
+                    icon: '⇣',
+                    onClick: () =>
+                      void window.dj.libraryImportFile(sr).then(async (r) => {
+                        if (!r) return;
+                        setDbNote(`imported ${r.tracks} tracks, ${r.cues} cues, ${r.playlists} lists`);
+                        await loadPlaylists();
+                        await loadCrates();
+                        void refresh();
+                      }),
+                  },
+                  { separator: true },
+                  { label: `Export ${what} as rekordbox XML…`, icon: '⇡', onClick: exp('rekordbox-xml') },
+                  { label: `Export ${what} as Traktor NML…`, icon: '⇡', onClick: exp('traktor-nml') },
+                  { label: `Export ${what} as M3U…`, icon: '⇡', onClick: exp('m3u') },
+                  { label: `Export ${what} as CSV…`, icon: '⇡', onClick: exp('csv') },
+                ],
+              });
+            }}
+          >
+            ⇅ import / export
+          </button>
+        )}
         <button
           onClick={onReanalyze}
           disabled={!!scanning || analysisStatus.remaining > 0}
@@ -762,6 +801,7 @@ export function Library(): React.JSX.Element {
           </span>
         )}
         {dbError && <span className="library-error">{dbError}</span>}
+        {dbNote && <span className="library-count">{dbNote}</span>}
       </div>
 
       <div className="library-body">

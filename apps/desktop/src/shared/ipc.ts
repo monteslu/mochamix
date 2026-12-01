@@ -215,6 +215,14 @@ export interface DjApi {
   onDrivesChanged: (cb: (drives: DjDrive[]) => void) => () => void;
   /** Import a drive's library (tracks stay on the drive) with cues, grids, playlists. */
   driveImport: (root: string, sampleRate: number) => Promise<{ tracks: number; cues: number; playlists: number }>;
+  /** Import rekordbox XML / Traktor NML / Apple Music XML / Serato crate / M3U / CSV files. */
+  libraryImportFile: (sampleRate: number) => Promise<{ tracks: number; cues: number; playlists: number } | null>;
+  /** Export the library (or one playlist/crate) as rekordbox XML / Traktor NML / M3U / CSV. */
+  libraryExportFile: (
+    format: 'rekordbox-xml' | 'traktor-nml' | 'm3u' | 'csv',
+    sampleRate: number,
+    scope?: { playlistId?: number; crateId?: number },
+  ) => Promise<string | null>;
   /** Edit user metadata (title/artist/…/comment/rating/color/key). */
   libraryUpdateTrack: (id: number, patch: TrackMetadataPatch) => Promise<void>;
   /** Save generated .stem.mp4 bytes next to the track + link it. Returns the path. */
