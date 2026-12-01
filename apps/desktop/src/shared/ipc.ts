@@ -225,6 +225,8 @@ export interface DjApi {
   ) => Promise<string | null>;
   /** Replace a library track's ORIGINAL audio file (tag write-back), atomically. */
   libraryWriteTrackFile: (id: number, bytes: ArrayBuffer) => Promise<boolean>;
+  /** Ranked next-track suggestions for a seed track (key, tempo, history, genre). */
+  librarySuggest: (id: number, limit?: number) => Promise<Array<{ track: LibTrack; score: number; why: string[] }>>;
   // library hygiene
   libraryMissing: () => Promise<Array<{ id: number; location: string; filename: string; artist: string | null; title: string | null }>>;
   /** Pick a folder; missing tracks whose file name is found under it are relinked. */

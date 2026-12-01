@@ -8,6 +8,7 @@
 import { SqliteDb } from './sqlite.js';
 import { migrate } from './schema.js';
 import { parseSearch } from './search.js';
+import { rankSuggestions, type Suggestion } from './suggest.js';
 import { CueType, type CueRow, type TrackInput, type TrackRow, type TrackMetadataPatch } from './types.js';
 
 export interface QueryOptions {
@@ -635,6 +636,29 @@ export class LibraryDb {
       groups.get(key)!.push(r.id);
     }
     return [...groups.values()].filter((g) => g.length > 1).sort((x, y) => y.length - x.length);
+  }
+
+  // --- Suggestions (Radar) ----------------------------------------------------
+
+  /** How often each track was played right after `trackId` in the DJ's history. */
+  playedAfter(trackId: number): Map<number, number> {
+    const rows = this.db
+      .prepare(
+        `SELECT b.track_id AS id, COUNT(*) AS n
+         FROM playlist_tracks a
+         JOIN playlists p ON p.id = a.playlist_id AND p.hidden = 2
+         JOIN playlist_tracks b ON b.playlist_id = a.playlist_id AND b.position = a.position + 1
+         WHERE a.track_id = ? GROUP BY b.track_id`,
+      )
+      .all(trackId) as Array<{ id: number; n: number }>;
+    return new Map(rows.map((r) => [r.id, r.n]));
+  }
+
+  /** Ranked follow-ups for a seed track (key, tempo, the DJ's history, genre, rating). */
+  suggestNext(trackId: number, limit = 30): Suggestion[] {
+    const seed = this.getTrack(trackId);
+    if (!seed) return [];
+    return rankSuggestions(seed, this.queryTracks(), this.playedAfter(trackId), limit);
   }
 
   // --- Track metadata edits -------------------------------------------------

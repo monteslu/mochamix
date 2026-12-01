@@ -85,7 +85,7 @@ type View =
   | { kind: 'all' }
   | { kind: 'playlist' | 'crate' | 'history'; id: number }
   | { kind: 'drive'; root: string }
-  | { kind: 'missing' | 'duplicates' | 'autodj' };
+  | { kind: 'missing' | 'duplicates' | 'autodj' | 'radar' };
 
 /** Defaults for rows built from partial data (missing-file view). */
 const EMPTY_ROW: LibTrack = {
@@ -232,6 +232,9 @@ export function Library(): React.JSX.Element {
     void loadCrates();
   }, [loadPlaylists, loadCrates]);
 
+  // read inside refresh without making it a dependency (refresh replaces the rows)
+  const selectedRef = useRef<number | null>(null);
+  selectedRef.current = selected;
   const refresh = useCallback(async () => {
     if (new URLSearchParams(location.search).has('demo')) {
       setTracks(DEMO_TRACKS);
@@ -243,7 +246,35 @@ export function Library(): React.JSX.Element {
     }
     try {
       let rows: LibTrack[];
-      if (view.kind === 'autodj') {
+      if (view.kind === 'radar') {
+        // seed: the playing deck's track (the louder one), else the selected row
+        let seedId: number | null = null;
+        let seedLabel = '';
+        let best = -1;
+        for (let d = 0; d < NUM_DECKS; d++) {
+          const g = deckGroup(d + 1);
+          const id = getDeckTrack(d).libraryId;
+          if (id == null || bus.get(g, DeckKeys.play) <= 0.5) continue;
+          const v = bus.get(g, DeckKeys.volume);
+          if (v > best) {
+            best = v;
+            seedId = id;
+            seedLabel = `${getDeckTrack(d).title ?? 'track'} (deck ${d + 1})`;
+          }
+        }
+        if (seedId == null && selectedRef.current != null) {
+          seedId = selectedRef.current;
+          seedLabel = 'the selected track';
+        }
+        if (seedId == null) {
+          rows = [];
+          setDbNote('Radar: play a track (or select one) to get suggestions');
+        } else {
+          const sug = await window.dj.librarySuggest(seedId, 40);
+          rows = sug.map((s) => ({ ...s.track, comment: s.why.join(' · ') || s.track.comment }));
+          setDbNote(`Radar: what to play after ${seedLabel}`);
+        }
+      } else if (view.kind === 'autodj') {
         const all = await window.dj.libraryQuery({ limit: 100000 });
         const byId = new Map(all.map((t) => [t.id, t]));
         rows = autodj.queue.map((id) => byId.get(id)).filter((t): t is LibTrack => !!t);
@@ -956,6 +987,16 @@ export function Library(): React.JSX.Element {
             onClick={() => setActivePlaylist(null)}
           >
             <span className="pl-icon">♫</span> All Tracks
+          </button>
+          <button
+            className={`pl-item${view.kind === 'radar' ? ' active' : ''}`}
+            onClick={() => {
+              setView({ kind: 'radar' });
+              if (view.kind === 'radar') void refresh();
+            }}
+            title="Radar: next-track suggestions for what's playing (harmonic key, tempo, what you usually play next, genre). Click again to refresh."
+          >
+            <span className="pl-icon">◎</span> Radar
           </button>
           <button
             className={`pl-item${view.kind === 'autodj' ? ' active' : ''}`}

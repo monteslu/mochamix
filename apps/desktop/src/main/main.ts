@@ -579,6 +579,7 @@ ipcMain.handle('library:writeTrackFile', async (_e, id: number, bytes: ArrayBuff
   return true;
 });
 ipcMain.handle('library:missing', () => getLibrary().db.listMissing());
+ipcMain.handle('library:suggest', (_e, id: number, limit?: number) => getLibrary().db.suggestNext(id, limit ?? 30));
 ipcMain.handle('library:duplicates', () => getLibrary().db.findDuplicates());
 ipcMain.handle('library:relinkFolder', async () => {
   const r = await dialog.showOpenDialog({ title: 'Find moved tracks in…', properties: ['openDirectory'] });
