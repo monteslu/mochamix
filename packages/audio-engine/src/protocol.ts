@@ -38,7 +38,11 @@ export interface DeckControlIndices {
   trackSamples: number;
   duration: number;
   vuMeter: number;
+  vuMeterL: number;
+  vuMeterR: number;
   peakIndicator: number;
+  playIndicator: number;
+  trackSampleRate: number;
   /** Per-stem gains for stem decks (drums, bass, other, vocals). */
   stemGain0: number;
   stemGain1: number;

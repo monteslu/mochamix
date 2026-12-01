@@ -13,6 +13,11 @@
  *   master  = sum of deck crossfader outputs        → master gain
  *   booth   = same master signal                    → booth gain (independent)
  *   head    = headphone monitor = mix(master, PFL) per headMix + headphone gain
+ *
+ * Master balance (Mixxx [Master],balance, -1..1) attenuates one side of the master
+ * bus. Split cue (Mixxx [Master],headSplit) turns the headphones into mono master in
+ * the RIGHT ear and mono PFL in the LEFT ear (Mixxx's channel assignment), ignoring
+ * headMix while engaged.
  */
 
 import { MASTER, MasterKeys, type ControlBus } from '@dj/control-bus';
@@ -37,6 +42,11 @@ const RAMP = 0.012;
  * mix. `mix` ∈ [-1, 1] (Mixxx headMix): -1 = full main, +1 = full PFL. Pure +
  * testable.
  */
+export function balanceGains(balance: number): { left: number; right: number } {
+  const b = Math.max(-1, Math.min(1, balance));
+  return { left: b > 0 ? 1 - b : 1, right: b < 0 ? 1 + b : 1 };
+}
+
 export function headMixGains(mix: number): { main: number; pfl: number } {
   const t = (Math.max(-1, Math.min(1, mix)) + 1) / 2; // 0 = main, 1 = pfl
   return { main: Math.cos((t * Math.PI) / 2), pfl: Math.sin((t * Math.PI) / 2) };
@@ -54,9 +64,16 @@ export function createMixBuses(ctx: BaseAudioContext, bus: ControlBus): {
   const masterIn = new GainNode(ctx, { gain: 1 });
   const pflIn = new GainNode(ctx, { gain: 1 });
 
-  // Master bus.
+  // Master bus: masterIn -> balance (split L/R gains, merge) -> master gain.
   const master = new GainNode(ctx, { gain: bus.get(MASTER, MasterKeys.gain) });
-  masterIn.connect(master);
+  const balSplit = new ChannelSplitterNode(ctx, { numberOfOutputs: 2 });
+  const balMerge = new ChannelMergerNode(ctx, { numberOfInputs: 2 });
+  const balL = new GainNode(ctx, { gain: 1 });
+  const balR = new GainNode(ctx, { gain: 1 });
+  masterIn.connect(balSplit);
+  balSplit.connect(balL, 0).connect(balMerge, 0, 0);
+  balSplit.connect(balR, 1).connect(balMerge, 0, 1);
+  balMerge.connect(master);
 
   // Booth bus: the master mix at an independent gain.
   const booth = new GainNode(ctx, { gain: bus.get(MASTER, MasterKeys.boothGain) });
@@ -67,8 +84,19 @@ export function createMixBuses(ctx: BaseAudioContext, bus: ControlBus): {
   const headMasterGain = new GainNode(ctx, { gain: 0 });
   const headPflGain = new GainNode(ctx, { gain: 1 });
   const headphone = new GainNode(ctx, { gain: bus.get(MASTER, MasterKeys.headGain) });
-  masterIn.connect(headMasterGain).connect(headphone);
-  pflIn.connect(headPflGain).connect(headphone);
+  const headNormal = new GainNode(ctx, { gain: 1 });
+  masterIn.connect(headMasterGain).connect(headNormal);
+  pflIn.connect(headPflGain).connect(headNormal);
+  headNormal.connect(headphone);
+  // Split-cue path: mono PFL -> left, mono master -> right.
+  const mono = () => new GainNode(ctx, { gain: 1, channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
+  const splitPfl = mono();
+  const splitMain = mono();
+  const splitMerge = new ChannelMergerNode(ctx, { numberOfInputs: 2 });
+  const headSplitGain = new GainNode(ctx, { gain: 0 });
+  pflIn.connect(splitPfl).connect(splitMerge, 0, 0);
+  masterIn.connect(splitMain).connect(splitMerge, 0, 1);
+  splitMerge.connect(headSplitGain).connect(headphone);
 
   const now = () => ctx.currentTime;
   const setHeadMix = (mix: number) => {
@@ -77,6 +105,18 @@ export function createMixBuses(ctx: BaseAudioContext, bus: ControlBus): {
     headPflGain.gain.setTargetAtTime(pfl, now(), RAMP / 3);
   };
   setHeadMix(bus.get(MASTER, MasterKeys.headMix));
+  const setSplit = (on: number) => {
+    const split = on > 0.5;
+    headNormal.gain.setTargetAtTime(split ? 0 : 1, now(), RAMP / 3);
+    headSplitGain.gain.setTargetAtTime(split ? 1 : 0, now(), RAMP / 3);
+  };
+  setSplit(bus.get(MASTER, MasterKeys.headSplit));
+  const setBalance = (v: number) => {
+    const { left, right } = balanceGains(v);
+    balL.gain.setTargetAtTime(left, now(), RAMP / 3);
+    balR.gain.setTargetAtTime(right, now(), RAMP / 3);
+  };
+  setBalance(bus.get(MASTER, MasterKeys.balance));
 
   const offs = [
     bus.connect(MASTER, MasterKeys.gain, (v) =>
@@ -93,13 +133,15 @@ export function createMixBuses(ctx: BaseAudioContext, bus: ControlBus): {
       headphone.gain.setTargetAtTime(v, now(), RAMP / 3),
     ),
     bus.connect(MASTER, MasterKeys.headMix, setHeadMix),
+    bus.connect(MASTER, MasterKeys.headSplit, setSplit),
+    bus.connect(MASTER, MasterKeys.balance, setBalance),
   ];
 
   return {
     nodes: { masterIn, pflIn, master, booth, headphone },
     dispose: () => {
       for (const off of offs) off();
-      for (const n of [masterIn, pflIn, master, booth, headphone, headMasterGain, headPflGain]) {
+      for (const n of [masterIn, pflIn, master, booth, headphone, headMasterGain, headPflGain, balSplit, balMerge, balL, balR, headNormal, splitPfl, splitMain, splitMerge, headSplitGain]) {
         n.disconnect();
       }
     },

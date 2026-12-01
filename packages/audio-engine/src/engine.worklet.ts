@@ -54,6 +54,7 @@ interface DeckSlot {
   playback: DeckPlayback;
   indices: DeckControlIndices;
   vu: VuMeter;
+  vuR: VuMeter;
   /** Last volume-fader value, captured for the VU publish. */
   lastVolume: number;
   /** How often to publish play position back to the bus (in blocks). */
@@ -88,6 +89,7 @@ class EngineProcessor extends AudioWorkletProcessor {
           playback: new DeckPlayback(msg.sampleRate),
           indices,
           vu: new VuMeter(),
+          vuR: new VuMeter(),
           lastVolume: 1,
           positionPublishCounter: 0,
           lastSyncEnabled: false,
@@ -145,6 +147,7 @@ class EngineProcessor extends AudioWorkletProcessor {
     if (this.control) {
       sabWrite(this.control, slot.indices.trackLoaded, 1);
       sabWrite(this.control, slot.indices.trackSamples, msg.frames);
+      sabWrite(this.control, slot.indices.trackSampleRate, msg.trackSampleRate);
       sabWrite(this.control, slot.indices.duration, msg.frames / msg.trackSampleRate);
       sabWrite(this.control, slot.indices.playPosition, 0);
     }
@@ -166,6 +169,7 @@ class EngineProcessor extends AudioWorkletProcessor {
     if (this.control) {
       sabWrite(this.control, slot.indices.trackLoaded, 1);
       sabWrite(this.control, slot.indices.trackSamples, frames);
+      sabWrite(this.control, slot.indices.trackSampleRate, msg.trackSampleRate);
       sabWrite(this.control, slot.indices.duration, frames / msg.trackSampleRate);
       sabWrite(this.control, slot.indices.playPosition, 0);
     }
@@ -374,6 +378,8 @@ class EngineProcessor extends AudioWorkletProcessor {
       // meter reflects what's sent to the mix.
       const volume = sabRead(control, idx.volume);
       slot.vu.process(out[0]!, numFrames);
+      slot.vuR.process(out[1] ?? out[0]!, numFrames);
+      sabWrite(control, idx.playIndicator, playing ? 1 : 0);
 
       // Publish effective rate ratio + position (rate-limited).
       sabWrite(control, idx.rateRatio, speed);
@@ -396,10 +402,15 @@ class EngineProcessor extends AudioWorkletProcessor {
     if (++this.vuCounter >= VU_PUBLISH_EVERY) {
       this.vuCounter = 0;
       for (const slot of this.decks) {
-        const scaled = Math.min(1, slot.vu.getLevel() * (slot.lastVolume ?? 1));
-        sabWrite(control, slot.indices.vuMeter, scaled);
-        sabWrite(control, slot.indices.peakIndicator, slot.vu.isClipped() ? 1 : 0);
+        const vol = slot.lastVolume ?? 1;
+        const l = Math.min(1, slot.vu.getLevel() * vol);
+        const r = Math.min(1, slot.vuR.getLevel() * vol);
+        sabWrite(control, slot.indices.vuMeter, Math.max(l, r));
+        sabWrite(control, slot.indices.vuMeterL, l);
+        sabWrite(control, slot.indices.vuMeterR, r);
+        sabWrite(control, slot.indices.peakIndicator, slot.vu.isClipped() || slot.vuR.isClipped() ? 1 : 0);
         slot.vu.resetPeak();
+        slot.vuR.resetPeak();
       }
     }
 
@@ -408,3 +419,54 @@ class EngineProcessor extends AudioWorkletProcessor {
 }
 
 registerProcessor('dj-engine', EngineProcessor);
+
+/**
+ * Master-bus meter: a 1-input/0-output tap on the summed master signal (post master
+ * gain) that publishes [Master] vu_meter(_left/_right) + peak_indicator(_left/_right)
+ * into the control SAB at ~30Hz. Controllers light their master LEDs from these.
+ */
+interface MeterInit {
+  type: 'init';
+  controlBuffer: SharedArrayBuffer;
+  controlCapacity: number;
+  indices: { vu: number; vuL: number; vuR: number; peak: number; peakL: number; peakR: number };
+}
+class MeterProcessor extends AudioWorkletProcessor {
+  private control: SabLayout | null = null;
+  private idx: MeterInit['indices'] | null = null;
+  private l = new VuMeter();
+  private r = new VuMeter();
+  private counter = 0;
+  constructor() {
+    super();
+    this.port.onmessage = (e: MessageEvent<MeterInit>) => {
+      if (e.data.type !== 'init') return;
+      this.control = wrapSab(e.data.controlBuffer, e.data.controlCapacity);
+      this.idx = e.data.indices;
+    };
+  }
+  override process(inputs: Float32Array[][]): boolean {
+    const ch = inputs[0];
+    const control = this.control;
+    const idx = this.idx;
+    if (!ch || ch.length === 0 || !control || !idx) return true;
+    const n = ch[0]!.length;
+    this.l.process(ch[0]!, n);
+    this.r.process(ch[1] ?? ch[0]!, n);
+    if (++this.counter >= VU_PUBLISH_EVERY) {
+      this.counter = 0;
+      const l = Math.min(1, this.l.getLevel());
+      const r = Math.min(1, this.r.getLevel());
+      sabWrite(control, idx.vu, Math.max(l, r));
+      sabWrite(control, idx.vuL, l);
+      sabWrite(control, idx.vuR, r);
+      sabWrite(control, idx.peak, this.l.isClipped() || this.r.isClipped() ? 1 : 0);
+      sabWrite(control, idx.peakL, this.l.isClipped() ? 1 : 0);
+      sabWrite(control, idx.peakR, this.r.isClipped() ? 1 : 0);
+      this.l.resetPeak();
+      this.r.resetPeak();
+    }
+    return true;
+  }
+}
+registerProcessor('dj-meter', MeterProcessor);

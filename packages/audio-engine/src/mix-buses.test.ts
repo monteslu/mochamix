@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { headMixGains } from './mix-buses.js';
+import { headMixGains, balanceGains } from './mix-buses.js';
 
 describe('headMixGains (headphone main↔PFL crossfade)', () => {
   it('full main (-1): all main, no pfl', () => {
@@ -30,5 +30,20 @@ describe('headMixGains (headphone main↔PFL crossfade)', () => {
   it('clamps out-of-range input', () => {
     expect(headMixGains(-2).main).toBeCloseTo(1, 5);
     expect(headMixGains(2).pfl).toBeCloseTo(1, 5);
+  });
+});
+
+describe('balanceGains (master balance)', () => {
+  it('center leaves both sides at unity', () => {
+    expect(balanceGains(0)).toEqual({ left: 1, right: 1 });
+  });
+  it('full right silences left only', () => {
+    expect(balanceGains(1)).toEqual({ left: 0, right: 1 });
+  });
+  it('half left attenuates right by half', () => {
+    expect(balanceGains(-0.5)).toEqual({ left: 1, right: 0.5 });
+  });
+  it('clamps', () => {
+    expect(balanceGains(-3)).toEqual({ left: 1, right: 0 });
   });
 });

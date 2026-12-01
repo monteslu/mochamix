@@ -363,6 +363,8 @@ export const MasterKeys = {
   headVolume: 'headVolume', // Mixxx alias of headGain (controllers use both names)
   headSplit: 'headSplit',
   balance: 'balance',
+  vuMeter: 'vu_meter',
+  peakIndicator: 'peak_indicator',
   vuMeterL: 'vu_meter_left',
   vuMeterR: 'vu_meter_right',
   peakIndicatorL: 'peak_indicator_left',

@@ -236,6 +236,8 @@ function masterControls(): ControlDef[] {
     { group: m, key: MasterKeys.headMix, default: -1, min: -1, max: 1 },
     { group: m, key: MasterKeys.headSplit, default: 0, persist: true },
     { group: m, key: MasterKeys.balance, default: 0, min: -1, max: 1 },
+    { group: m, key: MasterKeys.vuMeter, default: 0 },
+    { group: m, key: MasterKeys.peakIndicator, default: 0 },
     { group: m, key: MasterKeys.vuMeterL, default: 0 },
     { group: m, key: MasterKeys.vuMeterR, default: 0 },
     { group: m, key: MasterKeys.peakIndicatorL, default: 0 },

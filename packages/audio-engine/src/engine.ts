@@ -63,6 +63,7 @@ export class Engine {
 
   private ctx: AudioContext | null = null;
   private node: AudioWorkletNode | null = null;
+  private masterMeter: AudioWorkletNode | null = null;
   private buses: BusNodes | null = null;
   private busesDispose: (() => void) | null = null;
   private router: AudioOutputRouter | null = null;
@@ -184,6 +185,25 @@ export class Engine {
     };
     node.port.postMessage(init);
 
+    // Master meter: tap the summed master bus and publish [Master] VU/peak.
+    const meter = new AudioWorkletNode(ctx, 'dj-meter', { numberOfInputs: 1, numberOfOutputs: 0 });
+    const mr = (key: string) => requireIndex(this.bus.registration(MASTER, key), `[Master],${key}`);
+    meter.port.postMessage({
+      type: 'init',
+      controlBuffer: sab.buffer,
+      controlCapacity: sab.capacity,
+      indices: {
+        vu: mr(MasterKeys.vuMeter),
+        vuL: mr(MasterKeys.vuMeterL),
+        vuR: mr(MasterKeys.vuMeterR),
+        peak: mr(MasterKeys.peakIndicator),
+        peakL: mr(MasterKeys.peakIndicatorL),
+        peakR: mr(MasterKeys.peakIndicatorR),
+      },
+    });
+    buses.master.connect(meter);
+    this.masterMeter = meter;
+
     if (ctx.state === 'suspended') {
       await ctx.resume();
     }
@@ -222,7 +242,11 @@ export class Engine {
       trackSamples: r(DeckKeys.trackSamples),
       duration: r(DeckKeys.duration),
       vuMeter: r(DeckKeys.vuMeter),
+      vuMeterL: r(DeckKeys.vuMeterL),
+      vuMeterR: r(DeckKeys.vuMeterR),
       peakIndicator: r(DeckKeys.peakIndicator),
+      playIndicator: r(DeckKeys.playIndicator),
+      trackSampleRate: r(DeckKeys.trackSampleRate),
       stemGain0: r(DeckKeys.stemGain0),
       stemGain1: r(DeckKeys.stemGain1),
       stemGain2: r(DeckKeys.stemGain2),
@@ -244,10 +268,13 @@ export class Engine {
       param.setTargetAtTime(value, t, RAMP / 3);
     };
 
-    // volume
-    setParam(g.volume.gain, this.bus.get(grp, DeckKeys.volume));
+    // volume (0 while the channel MUTE is engaged)
+    const applyVolume = () =>
+      setParam(g.volume.gain, this.bus.get(grp, DeckKeys.mute) > 0.5 ? 0 : this.bus.get(grp, DeckKeys.volume));
+    applyVolume();
     this.disconnects.push(
-      this.bus.connect(grp, DeckKeys.volume, (v) => setParam(g.volume.gain, v)),
+      this.bus.connect(grp, DeckKeys.volume, applyVolume),
+      this.bus.connect(grp, DeckKeys.mute, applyVolume),
     );
 
     // EQ bands (knob 0..1..4 → dB) + per-band KILL (momentary full-cut while held). The
@@ -607,6 +634,9 @@ export class Engine {
     this.busesDispose?.();
     this.busesDispose = null;
     this.buses = null;
+    this.masterMeter?.disconnect();
+    this.masterMeter?.port.close();
+    this.masterMeter = null;
     this.node?.port.close();
     this.node = null;
     if (this.ctx) {
