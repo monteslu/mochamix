@@ -81,6 +81,7 @@ function deckControls(g: string): ControlDef[] {
     { group: g, key: DeckKeys.loading, default: 0, description: '1 while a track is loading' },
     { group: g, key: DeckKeys.trackSamples, default: 0 },
     { group: g, key: DeckKeys.trackSampleRate, default: 0 },
+    { group: g, key: DeckKeys.positionStamp, default: 0 },
     { group: g, key: DeckKeys.duration, default: 0, description: 'Duration (s)' },
 
     // tempo / rate

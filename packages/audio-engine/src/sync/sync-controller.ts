@@ -31,10 +31,87 @@ export interface SyncDeps {
   trackFrames: (deckIndex: number) => number;
   /** Seek a deck to an absolute frame (for the instant phase snap). */
   seekFrames: (deckIndex: number, frame: number) => void;
+  /** The frame being HEARD now (external-clock phase); defaults to positionFrames. */
+  audibleFrames?: (deckIndex: number) => number;
+  /** Shift a deck by a delta from its live position (defaults to an absolute seek). */
+  seekBy?: (deckIndex: number, delta: number) => void;
+}
+
+/**
+ * An external tempo/phase source (Ableton Link). `beat` is the session beat NOW; decks
+ * are compared by the frame being heard now (SyncDeps.audibleFrames), so output latency
+ * is already accounted for. `quantum` is the bar length in beats.
+ */
+export interface ExternalClock {
+  bpm: number;
+  beat: number;
+  quantum: number;
+}
+
+/**
+ * Where a follower should be so its beat index matches the external clock's phase
+ * within the bar: the nearest frame whose (beat index mod quantum) equals the clock's
+ * (beat mod quantum). Pure.
+ */
+export function externalAlignedFrame(grid: Grid, frame: number, clockBeat: number, quantum: number): number {
+  const q = Math.max(1, quantum);
+  const idx = (frame - grid.firstBeatFrame) / grid.framesPerBeat;
+  const want = ((clockBeat % q) + q) % q;
+  const have = ((idx % q) + q) % q;
+  let d = want - have;
+  if (d > q / 2) d -= q;
+  if (d < -q / 2) d += q;
+  let target = grid.firstBeatFrame + (idx + d) * grid.framesPerBeat;
+  while (target < 0) target += q * grid.framesPerBeat;
+  return target;
 }
 
 export class SyncController {
   private readonly offs: Array<() => void> = [];
+  private external: (() => ExternalClock | null) | null = null;
+  /** When each deck was last phase-aligned (a relative seek is in flight until the engine
+   * applies it and republishes the position; aligning again before that would stack). */
+  private alignedAt: number[] = [];
+  private playTimers: Array<ReturnType<typeof setTimeout> | undefined> = [];
+  private readonly now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+  /**
+   * Follow an external clock (Ableton Link): while it returns a clock and no deck is an
+   * explicit sync leader, SYNC'd decks lock to its tempo and bar phase.
+   */
+  setExternalClock(fn: (() => ExternalClock | null) | null): void {
+    this.external = fn;
+  }
+
+  /** The external clock, when it is the leader right now. */
+  private ext(): ExternalClock | null {
+    const c = this.external?.();
+    if (!c || !(c.bpm > 0)) return null;
+    for (let d = 0; d < this.deps.numDecks; d++) {
+      if (this.deps.bus.get(deckGroup(d + 1), DeckKeys.syncLeader) > 0.5) return null;
+    }
+    return c;
+  }
+
+  private heard(d: number): number {
+    return this.deps.audibleFrames ? this.deps.audibleFrames(d) : this.deps.positionFrames(d);
+  }
+
+  /** Seek deck `d` onto the external clock's bar phase. */
+  private alignToExternal(d: number, c: ExternalClock, force = false): void {
+    if (!force && this.now() - (this.alignedAt[d] ?? -1e9) < 150) return;
+    const g = this.grid(d);
+    const total = this.deps.trackFrames(d);
+    const fb = this.deps.bus.get(deckGroup(d + 1), DeckKeys.fileBpm);
+    if (!g || total <= 0 || !(fb > 0)) return;
+    // a deck locked at half/double tempo plays 1/f deck beats per clock beat
+    const f = this.halfDoubleFactor(fb, c.bpm);
+    const heard = this.heard(d);
+    const delta = externalAlignedFrame(g, heard, c.beat / f, c.quantum / f) - heard;
+    this.alignedAt[d] = this.now();
+    if (this.deps.seekBy) this.deps.seekBy(d, delta);
+    else this.deps.seekFrames(d, Math.max(0, Math.min(total - 1, this.deps.positionFrames(d) + delta)));
+  }
 
   constructor(private readonly deps: SyncDeps) {
     const { bus, numDecks } = deps;
@@ -43,6 +120,18 @@ export class SyncController {
       // toggling sync on a deck re-snaps immediately
       this.offs.push(bus.connect(g, DeckKeys.syncEnabled, () => this.onSyncToggle(d)));
       this.offs.push(bus.connect(g, DeckKeys.syncLeader, () => this.onSyncToggle(d)));
+      // a synced deck starting to play locks onto the external clock's phase, once it is
+      // actually sounding (~80 ms), so the heard-frame estimate is a real one
+      this.offs.push(
+        bus.connect(g, DeckKeys.play, (v) => {
+          clearTimeout(this.playTimers[d]);
+          if (v <= 0.5 || !this.external) return;
+          this.playTimers[d] = setTimeout(() => {
+            const c = bus.get(g, DeckKeys.play) > 0.5 && this.isFollower(d) ? this.ext() : null;
+            if (c) this.alignToExternal(d, c, true);
+          }, 80);
+        }),
+      );
       // beatsync: a momentary "sync now" (Mixxx) — match tempo + phase ONCE, no latch.
       // This is what most controller sync buttons send on a tap (the DJ2GO2 SyncButton
       // sends beatsync; only a long-press latches sync_enabled). Trigger on the >0.5
@@ -127,6 +216,15 @@ export class SyncController {
       this.deps.setRateRatio(deckIndex, 0); // release override
       return;
     }
+    const c = this.ext();
+    if (c) {
+      const fb = this.deps.bus.get(deckGroup(deckIndex + 1), DeckKeys.fileBpm);
+      if (fb > 0) {
+        this.deps.setRateRatio(deckIndex, c.bpm / (fb * this.halfDoubleFactor(fb, c.bpm)));
+        this.alignToExternal(deckIndex, c);
+      }
+      return;
+    }
     const leaderIdx = this.pickLeader(deckIndex);
     if (leaderIdx < 0 || leaderIdx === deckIndex) return;
 
@@ -177,8 +275,13 @@ export class SyncController {
       }
     }
 
+    const c = this.ext();
     for (let d = 0; d < numDecks; d++) {
       if (!this.isFollower(d)) continue;
+      if (c) {
+        this.followExternal(d, c);
+        continue;
+      }
       const leaderIdx = this.pickLeader(d);
       if (leaderIdx < 0 || leaderIdx === d) continue;
       const leaderBpm = bus.get(deckGroup(leaderIdx + 1), DeckKeys.fileBpm);
@@ -197,7 +300,30 @@ export class SyncController {
     }
   }
 
+  /**
+   * Hold a deck on the external clock: exact tempo, plus a tiny bounded rate trim when
+   * the phase drifts past 2% of a beat (audio and network clocks drift by ppm; a
+   * 0.3%-capped trim is inaudible, unlike the per-tick nudging removed for deck sync).
+   */
+  private followExternal(d: number, c: ExternalClock): void {
+    const g = this.grid(d);
+    const fb = this.deps.bus.get(deckGroup(d + 1), DeckKeys.fileBpm);
+    if (!g || !(fb > 0)) return;
+    const f = this.halfDoubleFactor(fb, c.bpm);
+    const base = c.bpm / (fb * f);
+    let trim = 1;
+    // no trim while an alignment seek is still landing
+    if (this.deps.bus.get(deckGroup(d + 1), DeckKeys.play) > 0.5 && this.now() - (this.alignedAt[d] ?? -1e9) > 150) {
+      const idx = (this.heard(d) - g.firstBeatFrame) / g.framesPerBeat;
+      let err = (((c.beat / f - idx) % 1) + 1) % 1; // + = the deck is behind
+      if (err > 0.5) err -= 1;
+      if (Math.abs(err) > 0.02) trim = 1 + Math.max(-0.003, Math.min(0.003, err * 0.05));
+    }
+    this.deps.setRateRatio(d, base * trim);
+  }
+
   dispose(): void {
+    for (const t of this.playTimers) clearTimeout(t);
     for (const off of this.offs) off();
     this.offs.length = 0;
   }

@@ -23,6 +23,9 @@ export interface DeckControlIndices {
   rateRange: number;
   rateDirection: number;
   rateRatio: number;
+  positionStamp?: number;
+  /** effective BPM (file_bpm x tempo ratio), published for mappings/sync/clock */
+  bpm?: number;
   rateRatioOverride: number;
   scratching: number;
   slipEnabled: number;
@@ -119,6 +122,13 @@ export interface SeekMessage {
   frame: number;
 }
 
+/** Move a deck by `delta` frames from wherever it is when the message lands (phase trims). */
+export interface SeekByMessage {
+  type: 'seekBy';
+  deck: number;
+  delta: number;
+}
+
 /** Set/clear/move the loop region for a deck (frames; -1 to clear). */
 export interface SetLoopMessage {
   type: 'setLoop';
@@ -141,6 +151,7 @@ export type EngineMessage =
   | LoadStemsMessage
   | EjectMessage
   | SeekMessage
+  | SeekByMessage
   | SetLoopMessage
   | LoopEnableMessage;
 

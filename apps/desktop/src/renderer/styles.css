@@ -2824,3 +2824,36 @@ input[type='range'].vfader::-webkit-slider-thumb {
 .app.layout-booth {
   grid-template-rows: auto auto 1fr 0 0 auto;
 }
+
+/* ── Ableton Link ── */
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.link-btn .link-bpm {
+  font-variant-numeric: tabular-nums;
+}
+.link-btn .link-peers {
+  min-width: 1.4em;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  font-size: 0.85em;
+}
+.link-btn .link-beats {
+  display: inline-flex;
+  gap: 2px;
+}
+.link-btn .link-beats i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 20%, transparent);
+}
+.link-btn .link-beats i.lit {
+  background: var(--accent);
+}
+.link-btn .link-beats i.lit:first-child {
+  background: #ff5a5a;
+}

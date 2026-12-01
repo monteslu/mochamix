@@ -49,6 +49,9 @@ declare function registerProcessor(
 ): void;
 // AudioWorkletGlobalScope provides the engine sample rate.
 declare const sampleRate: number;
+declare const currentFrame: number;
+/** The AudioWorkletGlobalScope frame counter (0 where it does not exist, e.g. unit tests). */
+const ctxFrame = (): number => (typeof currentFrame === 'number' ? currentFrame : 0);
 
 interface DeckSlot {
   playback: DeckPlayback;
@@ -113,6 +116,11 @@ class EngineProcessor extends AudioWorkletProcessor {
       }
       case 'seek': {
         this.decks[msg.deck]?.playback.seekFrames(msg.frame);
+        break;
+      }
+      case 'seekBy': {
+        const p = this.decks[msg.deck]?.playback;
+        if (p) p.seekFrames(Math.max(0, p.getPositionFrames() + msg.delta));
         break;
       }
       case 'setLoop': {
@@ -243,7 +251,7 @@ class EngineProcessor extends AudioWorkletProcessor {
             const pos = slot.playback.getPositionFrames();
             const nearest = nearestBeatFrame(g, pos);
             slot.playback.seekFrames(nearest);
-            sabWrite(control, idx.playPosition, slot.playback.getPositionFraction());
+            this.publishPosition(control, idx, slot, ctxFrame());
           }
         }
         // mode 0: nothing — stay where the hand left it
@@ -276,8 +284,18 @@ class EngineProcessor extends AudioWorkletProcessor {
       const followerPos = slot.playback.getPositionFrames();
       const target = computeSnapTarget(lg, leaderPos, fg, followerPos);
       slot.playback.seekFrames(target);
-      sabWrite(control, idx.playPosition, slot.playback.getPositionFraction());
+      this.publishPosition(control, idx, slot, ctxFrame());
     }
+  }
+
+  /**
+   * Publish a deck's position with the context frame it plays at (written after the
+   * position, so a reader that re-reads the stamp can detect a torn pair). With
+   * getOutputTimestamp the main thread turns that into the exact frame being HEARD.
+   */
+  private publishPosition(control: SabLayout, idx: DeckControlIndices, slot: DeckSlot, atFrame: number): void {
+    sabWrite(control, idx.playPosition, slot.playback.getPositionFraction());
+    if (idx.positionStamp !== undefined) sabWrite(control, idx.positionStamp, atFrame);
   }
 
   override process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
@@ -391,9 +409,16 @@ class EngineProcessor extends AudioWorkletProcessor {
 
       // Publish effective rate ratio + position (rate-limited).
       sabWrite(control, idx.rateRatio, speed);
+      // Mixxx's [ChannelN],bpm: the tempo you hear (file bpm x the musical tempo ratio,
+      // not the scratch rate). Mappings, MIDI clock, Auto DJ and Link read it.
+      if (idx.bpm !== undefined && idx.fileBpm !== undefined && !scratching) {
+        const tempo = ratioOverride > 0 ? ratioOverride : calculateSpeed(rate, rateRange, rateDir);
+        const bpm = sabRead(control, idx.fileBpm) * tempo;
+        if (sabRead(control, idx.bpm) !== bpm) sabWrite(control, idx.bpm, bpm);
+      }
       if (++slot.positionPublishCounter >= POSITION_PUBLISH_EVERY) {
         slot.positionPublishCounter = 0;
-        sabWrite(control, idx.playPosition, slot.playback.getPositionFraction());
+        this.publishPosition(control, idx, slot, ctxFrame() + numFrames);
       }
 
       // Auto-stop at end of track.

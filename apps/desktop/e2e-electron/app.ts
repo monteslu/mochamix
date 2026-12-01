@@ -15,7 +15,7 @@ const ELECTRON = resolve(APP_DIR, '../../node_modules/electron/dist/electron');
 export const DEMO_SONGS = join(APP_DIR, 'src/renderer/public/demo-songs');
 
 /** Write a short 44.1k stereo 16-bit click track (kick-like blips on every beat). */
-export function writeClickWav(path: string, seconds: number, bpm: number): void {
+export function writeClickWav(path: string, seconds: number, bpm: number, tone = false): void {
   const sr = 44100;
   const frames = Math.round(seconds * sr);
   const data = Buffer.alloc(frames * 4);
@@ -23,7 +23,10 @@ export function writeClickWav(path: string, seconds: number, bpm: number): void 
   for (let i = 0; i < frames; i++) {
     const t = i % beat;
     const env = t < 2000 ? Math.exp(-t / 300) : 0;
-    const v = Math.round(env * Math.sin((2 * Math.PI * 60 * t) / sr) * 20000 + Math.sin((2 * Math.PI * 440 * i) / sr) * 1500);
+    // tone: a steady 440 Hz (constant level, for level measurements); else a click track
+    const v = tone
+      ? Math.round(Math.sin((2 * Math.PI * 440 * i) / sr) * 8000)
+      : Math.round(env * Math.sin((2 * Math.PI * 60 * t) / sr) * 20000 + Math.sin((2 * Math.PI * 440 * i) / sr) * 1500);
     data.writeInt16LE(v, i * 4);
     data.writeInt16LE(v, i * 4 + 2);
   }

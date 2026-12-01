@@ -53,6 +53,14 @@ export class ControlBus {
   /** SAB mirror, if enabled. Exposed so the host can ship the buffer to the worklet. */
   readonly sab?: SabLayout;
 
+  /**
+   * True while syncFromSab is delivering values the AUDIO THREAD wrote (positions, VU,
+   * play indicator...). A listener that turns a user/script write into a command (e.g.
+   * playposition -> seek) must ignore these, or it echoes the engine's own state back at
+   * it: that made every deck seek to a stale position ~50x/s and play ~3% slow.
+   */
+  syncingFromSab = false;
+
   /** Last SAB generation seen by syncFromSab (skip readback when unchanged). */
   private lastSabGeneration = -1;
 
@@ -204,13 +212,18 @@ export class ControlBus {
     }
     this.lastSabGeneration = gen;
     let changed = 0;
-    for (const reg of this.byId.values()) {
-      const v = sabRead(this.sab, reg.index);
-      if (this.values[reg.index] !== v) {
-        this.values[reg.index] = v;
-        this.emit(reg.id, v);
-        changed++;
+    this.syncingFromSab = true;
+    try {
+      for (const reg of this.byId.values()) {
+        const v = sabRead(this.sab, reg.index);
+        if (this.values[reg.index] !== v) {
+          this.values[reg.index] = v;
+          this.emit(reg.id, v);
+          changed++;
+        }
       }
+    } finally {
+      this.syncingFromSab = false;
     }
     return changed;
   }

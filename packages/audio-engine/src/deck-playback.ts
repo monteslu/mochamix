@@ -441,7 +441,9 @@ export class DeckPlayback {
       // so a consumption-based position drifts ~2% off the true rate and jitters by a
       // pull-block — which made two keylocked decks drift out of beat lock. The exact
       // advance keeps position truthful for grid/sync/waveform/cue/loop.
-      let next = this.position + speed * numFrames;
+      // speed is per ENGINE frame; position is in TRACK frames (baseRate = trackSr /
+      // engineSr), as on the linear path: without it a 44.1 kHz track ran 8.8% ahead.
+      let next = this.position + speed * this.baseRate * numFrames;
       // Wrap the authoritative position inside an active loop (the scaler's cursor
       // wraps independently via pullResampled's loop handling).
       if (this.loopEnabled && this.loopEnd > this.loopStart && next >= this.loopEnd) {

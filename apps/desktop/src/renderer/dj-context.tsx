@@ -13,6 +13,7 @@ import { AutoDj } from './autodj.js';
 import { BroadcastService } from './broadcast-service.js';
 import { MidiClock } from './midi-clock.js';
 import { LightingMidi } from './lighting-midi.js';
+import { LinkService } from './link-service.js';
 import { applyAutoCues } from './auto-cues.js';
 import { applyLatencyPreference, restoreRouting, restoreInputs } from './audio-routing.js';
 import {
@@ -62,6 +63,7 @@ export interface DjRuntime {
   broadcast: BroadcastService;
   setMidiClockOutput: (name: string) => void;
   setLightingOutput: (name: string) => void;
+  link: LinkService;
   /** True once the AudioContext has been started (needs a user gesture). */
   started: boolean;
   start: () => Promise<void>;
@@ -86,6 +88,7 @@ function buildRuntime(): {
   broadcast: BroadcastService;
   setMidiClockOutput: (name: string) => void;
   setLightingOutput: (name: string) => void;
+  link: LinkService;
 } {
   // Persist `persist:true` controls (keylock, smart fader, crossfader curve, etc.)
   // to localStorage so they survive restarts.
@@ -221,10 +224,12 @@ function buildRuntime(): {
     else lighting.enable(false);
   };
   void window.dj?.settingsGet?.('lightingOut').then((v) => v && setLightingOutput(v));
+  const link = new LinkService(bus, engine, NUM_DECKS);
   const runtime = {
     broadcast,
     setMidiClockOutput,
     setLightingOutput,
+    link,
     autodj,
     keyboard,
     bus,
@@ -356,6 +361,7 @@ export function DjProvider({ children }: { children: ReactNode }): React.JSX.Ele
         broadcast: runtime.broadcast,
         setMidiClockOutput: runtime.setMidiClockOutput,
         setLightingOutput: runtime.setLightingOutput,
+        link: runtime.link,
         started,
         start,
       }}

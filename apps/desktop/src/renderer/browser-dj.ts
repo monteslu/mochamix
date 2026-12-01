@@ -305,6 +305,12 @@ export function makeBrowserDj(demo?: {
     libraryCratesForTrack: async () => [],
     libraryHistory: async () => [],
     drivesList: async () => [],
+    linkEnable: async () => {
+      throw new Error('Ableton Link needs the desktop app');
+    },
+    linkSetTempo: async () => {},
+    linkState: async () => ({ enabled: false, peers: 0, bpm: 120, intercept: 0, microsPerBeat: 500000, beatOrigin: 0, timeOrigin: 0, isPlaying: false }),
+    onLinkState: () => () => {},
     broadcastStart: async () => {
       throw new Error('broadcasting needs the desktop app');
     },

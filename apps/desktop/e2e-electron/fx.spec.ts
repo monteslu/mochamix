@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { launchApp, makeMusicFolder } from './app.js';
+import { join } from 'node:path';
+import { launchApp, makeMusicFolder, writeClickWav } from './app.js';
 
 type Bus = { get: (g: string, k: string) => number; set: (g: string, k: string, v: number) => void };
 
@@ -8,19 +9,21 @@ test('FX send: routing a deck at mix 0 leaves its level unchanged (no dry doubli
   try {
     await mcp('library', { op: 'addFolder', path: makeMusicFolder(profile) });
     await expect.poll(() => page.evaluate(() => window.dj.libraryCount()), { timeout: 30_000 }).toBe(3);
-    const id = await page.evaluate(async () => (await window.dj.libraryQuery({}))[0]!.id);
-    await mcp('deck', { deck: 1, op: 'load', trackId: id });
+    // a steady tone: a click track's spiky level makes a mean-level comparison noisy
+    const tone = join(profile, 'tone.wav');
+    writeClickWav(tone, 30, 120, true);
+    await mcp('deck', { deck: 1, op: 'load', path: tone });
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __dj: { bus: Bus } }).__dj.bus.get('[Channel1]', 'track_samples')), { timeout: 20_000 }).toBeGreaterThan(0);
     await mcp('deck', { deck: 1, op: 'play' });
     const level = () =>
       page.evaluate(async () => {
         const bus = (window as unknown as { __dj: { bus: Bus } }).__dj.bus;
-        // mean over 2s (the click track's level spikes on every beat)
         let sum = 0;
-        for (let i = 0; i < 40; i++) {
+        for (let i = 0; i < 20; i++) {
           await new Promise((r) => setTimeout(r, 50));
           sum += bus.get('[Master]', 'vu_meter');
         }
-        return sum / 40;
+        return sum / 20;
       });
     await page.waitForTimeout(2000);
     const before = await level();
@@ -38,11 +41,11 @@ test('FX send: routing a deck at mix 0 leaves its level unchanged (no dry doubli
     await page.waitForTimeout(400);
     const after = await level();
     console.log('unrouted again', after.toFixed(3));
-    expect(after / before).toBeGreaterThan(0.8);
+    expect(after / before).toBeGreaterThan(0.9);
     console.log('master level before', before.toFixed(3), 'routed@mix0', routed.toFixed(3));
     expect(before).toBeGreaterThan(0.01);
-    expect(routed / before).toBeGreaterThan(0.8);
-    expect(routed / before).toBeLessThan(1.25); // was ~2x (+6 dB) before the send/return fix
+    expect(routed / before).toBeGreaterThan(0.9);
+    expect(routed / before).toBeLessThan(1.1); // was ~2x (+6 dB) before the send/return fix
 
     await page.locator('button', { hasText: /^FX$/ }).click();
     await expect(page.locator('.fx-unit')).toHaveCount(4);

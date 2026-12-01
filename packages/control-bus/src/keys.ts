@@ -225,6 +225,8 @@ export const DeckKeys = {
   loading: 'loading', // 1 while a track is decoding/loading into this deck (UI spinner)
   trackSamples: 'track_samples',
   trackSampleRate: 'track_samplerate',
+  /** (MochaMix) the AudioContext frame at which the published playposition plays */
+  positionStamp: 'position_stamp',
   duration: 'duration', // seconds
 
   // tempo / rate

@@ -41,7 +41,7 @@ import type { EqType } from './deck-graph.js';
 import { LoopControl } from './controls/loop-control.js';
 import { RateControl } from './controls/rate-control.js';
 import { SmartFader } from './sync/smart-fader.js';
-import { SyncController } from './sync/sync-controller.js';
+import { SyncController, type ExternalClock } from './sync/sync-controller.js';
 import { makeGrid, nearestBeatFrame } from './sync/beatgrid.js';
 import { EffectUnit } from './effects/effect-unit.js';
 import { EffectUnitControl } from './effects/effect-unit-control.js';
@@ -85,6 +85,55 @@ export class Engine {
   private loopControls: LoopControl[] = [];
   private smartFader: SmartFader | null = null;
   private syncController: SyncController | null = null;
+  private externalClock: (() => ExternalClock | null) | null = null;
+
+  /** Follow an external tempo/phase source (Ableton Link) with SYNC'd decks; null stops. */
+  setExternalSyncClock(fn: (() => ExternalClock | null) | null): void {
+    this.externalClock = fn;
+    this.syncController?.setExternalClock(fn);
+  }
+
+  /**
+   * The deck frame being HEARD at performance time `atMs` (default now): the published
+   * position, carried along by the deck's speed from the context frame it was rendered
+   * at to the context frame the output is playing (getOutputTimestamp). Exact to the
+   * frame regardless of audio buffer size or render bursts; used for Link phase.
+   */
+  audibleFrame(d: number, atMs: number = performance.now()): number {
+    const g = deckGroup(d + 1);
+    const frames = this.bus.get(g, DeckKeys.trackSamples);
+    let stamp = 0;
+    let frac = 0;
+    for (let i = 0; i < 3; i++) {
+      stamp = this.bus.get(g, DeckKeys.positionStamp);
+      frac = this.bus.get(g, DeckKeys.playPosition);
+      if (this.bus.get(g, DeckKeys.positionStamp) === stamp) break;
+    }
+    const pos = frac * frames;
+    const ctx = this.ctx;
+    if (!ctx || !(stamp > 0)) return pos;
+    const sr = ctx.sampleRate;
+    const ts = ctx.getOutputTimestamp?.();
+    const heard =
+      ts && ts.performanceTime
+        ? ((ts.contextTime ?? 0) + (atMs - ts.performanceTime) / 1000) * sr
+        : (ctx.currentTime - this.outputLatencySec()) * sr;
+    const playing = this.bus.get(g, DeckKeys.play) > 0.5 || this.bus.get(g, DeckKeys.scratching) > 0.5;
+    const trackSr = this.bus.get(g, DeckKeys.trackSampleRate) || sr;
+    const speed = playing ? this.bus.get(g, DeckKeys.rateRatio) * (trackSr / sr) : 0;
+    return pos + (heard - stamp) * speed;
+  }
+
+  /** Shift a deck by `delta` frames from wherever it is when the engine gets it. */
+  seekBy(d: number, delta: number): void {
+    this.node?.port.postMessage({ type: 'seekBy', deck: d, delta } satisfies EngineMessage);
+  }
+
+  /** Seconds between rendering a frame and hearing it (for clock alignment). */
+  outputLatencySec(): number {
+    const c = this.ctx as (AudioContext & { outputLatency?: number }) | null;
+    return (c?.baseLatency ?? 0) + (c?.outputLatency ?? 0);
+  }
   private rateControl: RateControl | null = null;
   private syncTimer: ReturnType<typeof setInterval> | null = null;
   private quickEffects: EffectUnit[] = [];
@@ -204,7 +253,10 @@ export class Engine {
       positionFrames: (d) => this.positionFrames(d),
       trackFrames: (d) => this.bus.get(deckGroup(d + 1), DeckKeys.trackSamples),
       seekFrames: (d, frame) => this.seekFrames(d, frame),
+      audibleFrames: (d) => this.audibleFrame(d),
+      seekBy: (d, delta) => this.seekBy(d, delta),
     });
+    if (this.externalClock) this.syncController.setExternalClock(this.externalClock);
 
     // Tempo nudge (pitch-bend): held rate_temp_* buttons add a temp delta to speed.
     this.rateControl = new RateControl({ bus: this.bus, numDecks: this.numDecks });
@@ -282,6 +334,8 @@ export class Engine {
       rateRange: r(DeckKeys.rateRange),
       rateDirection: r(DeckKeys.rateDirection),
       rateRatio: r(DeckKeys.rateRatio),
+      positionStamp: r(DeckKeys.positionStamp),
+      bpm: r(DeckKeys.bpm),
       rateRatioOverride: r(DeckKeys.rateRatioOverride),
       scratching: r(DeckKeys.scratching),
       slipEnabled: r(DeckKeys.slipEnabled),
@@ -618,7 +672,8 @@ export class Engine {
     // straight to shared memory and never trigger this.
     this.disconnects.push(
       this.bus.connect(g, DeckKeys.playPosition, (v) => {
-        if (this.internalPos || !this.node) return;
+        // only a real write is a seek: not the engine's own publish echoing back via the SAB
+        if (this.internalPos || this.bus.syncingFromSab || !this.node) return;
         const frames = this.bus.get(g, DeckKeys.trackSamples);
         if (frames > 0) this.node.port.postMessage({ type: 'seek', deck: d, frame: Math.max(0, Math.min(1, v)) * frames } satisfies EngineMessage);
       }),

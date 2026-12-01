@@ -23,7 +23,7 @@ export {
   type DeckSyncState,
 } from './sync/sync-engine.js';
 export { SmartFader, type SmartFaderDeps } from './sync/smart-fader.js';
-export { SyncController, type SyncDeps } from './sync/sync-controller.js';
+export { SyncController, externalAlignedFrame, type SyncDeps, type ExternalClock } from './sync/sync-controller.js';
 export {
   makeGrid,
   framesPerBeat,

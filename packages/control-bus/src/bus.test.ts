@@ -152,6 +152,24 @@ describe('ControlBus SAB mirror', () => {
     // unchanged SAB → no work (generation guard)
     expect(bus.syncFromSab()).toBe(0);
   });
+
+  // Regression: a playposition listener that seeks on writes also saw the worklet's own
+  // position publishes and seeked every deck back ~50x/s (all decks ~3% slow). Listeners
+  // can tell an engine echo from a real write.
+  it('listeners can tell audio-thread values (syncFromSab) from real writes', () => {
+    const bus = new ControlBus({ sab: { capacity: 64 } });
+    const reg = bus.define({ group: '[Channel1]', key: 'playposition', default: 0 });
+    const seen: Array<[number, boolean]> = [];
+    bus.connect('[Channel1]', 'playposition', (v) => seen.push([v, bus.syncingFromSab]));
+    sabWrite(wrapSab(bus.sab!.buffer, bus.sab!.capacity), reg.index, 0.25);
+    bus.syncFromSab();
+    bus.set('[Channel1]', 'playposition', 0.75);
+    expect(seen).toEqual([
+      [0.25, true],
+      [0.75, false],
+    ]);
+    expect(bus.syncingFromSab).toBe(false);
+  });
 });
 
 describe('standardControls', () => {

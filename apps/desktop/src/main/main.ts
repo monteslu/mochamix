@@ -23,9 +23,10 @@ import { existsSync, cpSync, renameSync, writeFileSync, statSync } from 'node:fs
 import { dirname, join, normalize, basename, extname } from 'node:path';
 import { LibraryService } from './library-service.js';
 import { planSet, type QueryOptions } from '@dj/db';
-import type { StoredCue, TrackMetadataPatch } from '../shared/ipc.js';
+import type { StoredCue, TrackMetadataPatch, LinkState } from '../shared/ipc.js';
 import { DriveWatcher } from './drive-watcher.js';
 import { Broadcaster, type BroadcastConfig } from './broadcast.js';
+import { LinkPeer } from './link.js';
 import {
   readDriveLibrary,
   importInterop,
@@ -568,6 +569,38 @@ function logHistory(trackId: number): void {
   db.logHistory(historySession, trackId);
 }
 ipcMain.handle('library:history', () => getLibrary().db.listHistory());
+// ── Ableton Link ──
+let link: LinkPeer | null = null;
+const linkState = (): LinkState => ({
+  enabled: !!link,
+  peers: link?.numPeers() ?? 0,
+  bpm: link?.bpm ?? 120,
+  intercept: Number(link?.intercept ?? 0n),
+  microsPerBeat: Number(link?.timeline.microsPerBeat ?? 500000n),
+  beatOrigin: Number(link?.timeline.beatOrigin ?? 0n) / 1e6,
+  timeOrigin: Number(link?.timeline.timeOrigin ?? 0n),
+  isPlaying: link?.startStop.isPlaying ?? false,
+});
+const pushLink = () => {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('link:state', linkState());
+};
+ipcMain.handle('link:enable', async (_e, on: boolean, bpm?: number) => {
+  if (on && !link) {
+    // MOCHAMIX_LINK_PORT: tests use a private port so they never join a real session
+    const port = Number(process.env.MOCHAMIX_LINK_PORT) || undefined;
+    link = new LinkPeer(bpm && bpm > 0 ? bpm : 120, { port });
+    link.onChange(pushLink);
+    await link.start();
+  } else if (!on && link) {
+    link.stop();
+    link = null;
+  }
+  return linkState();
+});
+ipcMain.handle('link:setTempo', (_e, bpm: number) => link?.setTempo(bpm));
+ipcMain.handle('link:state', () => linkState());
+app.on('before-quit', () => link?.stop());
+
 // ── Live broadcasting (Icecast PUT source) ──
 const broadcaster = new Broadcaster((status, detail) => {
   for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('broadcast:status', { status, detail });

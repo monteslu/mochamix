@@ -13,6 +13,7 @@ import { Library } from './components/Library.js';
 import { Preferences } from './components/Preferences.js';
 import { MainControls } from './components/MainControls.js';
 import { FxRack } from './components/FxRack.js';
+import { LinkButton } from './components/LinkButton.js';
 import { LAYOUTS, setLayout, useLayout } from './layout-presets.js';
 import { TempoFader } from './components/Faders.js';
 import { WaveformBand } from './components/WaveformBand.js';
@@ -122,6 +123,7 @@ function Stage(): React.JSX.Element {
         <button className={`tiny ${showFx ? 'active' : ''}`} onClick={() => setShowFx((v) => !v)} title="Effects rack">
           FX
         </button>
+        <LinkButton />
         <button className="tiny" onClick={() => setShowPrefs(true)} title="Preferences">
           ⚙ preferences
         </button>

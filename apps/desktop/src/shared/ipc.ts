@@ -251,6 +251,11 @@ export interface DjApi {
   /** Groups of likely-duplicate track ids. */
   libraryDuplicates: () => Promise<number[][]>;
   // live broadcasting
+  /** Ableton Link: join/leave the session (bpm seeds a new session). */
+  linkEnable: (on: boolean, bpm?: number) => Promise<LinkState>;
+  linkSetTempo: (bpm: number) => Promise<void>;
+  linkState: () => Promise<LinkState>;
+  onLinkState: (cb: (s: LinkState) => void) => () => void;
   broadcastStart: (cfg: BroadcastSettings) => Promise<void>;
   broadcastStop: () => Promise<void>;
   broadcastChunk: (chunk: ArrayBuffer) => void;
@@ -267,4 +272,20 @@ export interface DjApi {
 
   /** Read embedded cover art for a file path; returns bytes + mime, or null. */
   trackCover: (path: string) => Promise<{ data: ArrayBuffer; mime: string } | null>;
+}
+
+/**
+ * Ableton Link session state, with the clock mapping so the renderer can compute the
+ * beat itself: ghost µs = (performance.timeOrigin + performance.now()) * 1000 + intercept.
+ */
+export interface LinkState {
+  enabled: boolean;
+  peers: number;
+  bpm: number;
+  intercept: number;
+  /** session timeline: µs per beat, beat origin (beats), time origin (ghost µs) */
+  microsPerBeat: number;
+  beatOrigin: number;
+  timeOrigin: number;
+  isPlaying: boolean;
 }
