@@ -30,6 +30,63 @@
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
 
+# Stem separation runtime + model, proxied same-origin (status 200 = rewrite, not a redirect)
+# so they load under COOP/COEP with no server. Must match packages/stems asset-server
+# webgpuProxyRules() (enforced by packages/stems/src/write-netlify-rules.test.ts).
+[[redirects]]
+  from = "/webgpu-assets/ort.webgpu.bundle.min.mjs"
+  to = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.27.0/dist/ort.webgpu.bundle.min.mjs"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/webgpu-assets/ort.bundle.min.mjs"
+  to = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.27.0/dist/ort.bundle.min.mjs"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/webgpu-assets/ort-wasm-simd-threaded.asyncify.wasm"
+  to = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.27.0/dist/ort-wasm-simd-threaded.asyncify.wasm"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/webgpu-assets/ort-wasm-simd-threaded.asyncify.mjs"
+  to = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.27.0/dist/ort-wasm-simd-threaded.asyncify.mjs"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/webgpu-assets/ort-wasm-simd-threaded.jsep.wasm"
+  to = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.27.0/dist/ort-wasm-simd-threaded.jsep.wasm"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/webgpu-assets/ort-wasm-simd-threaded.jsep.mjs"
+  to = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.27.0/dist/ort-wasm-simd-threaded.jsep.mjs"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/webgpu-assets/ffmpeg-core.js"
+  to = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm/ffmpeg-core.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/webgpu-assets/ffmpeg-core.wasm"
+  to = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm/ffmpeg-core.wasm"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/webgpu-models/*"
+  to = "https://huggingface.co/monteslu/htdemucs-web-onnx/resolve/main/:splat"
+  status = 200
+  force = true
+
 # SPA-ish: the demo is a single page; send unknown paths to the entry. (The build emits
 # index.html, so "/" works directly; this catches deep links.)
 [[redirects]]

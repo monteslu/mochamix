@@ -55,6 +55,18 @@ const MODEL_MANIFEST = 'htdemucs_split_manifest.json';
 const MODEL_PIECES = Array.from({ length: 21 }, (_, i) => `htdemucs_p${String(i).padStart(2, '0')}.onnx`);
 const MODEL_FILES = [MODEL_MANIFEST, ...MODEL_PIECES];
 
+/**
+ * Static-hosting rewrites (web.mochamix.org on Netlify has no middleware): each same-origin
+ * /webgpu-assets/* and /webgpu-models/* path proxies to its pinned upstream. netlify.toml
+ * carries exactly these (a test keeps them in sync).
+ */
+export function webgpuProxyRules(): Array<{ from: string; to: string }> {
+  return [
+    ...Object.entries(ASSETS).map(([k, url]) => ({ from: `/webgpu-assets/${k}`, to: url })),
+    { from: '/webgpu-models/*', to: `${HF_MODEL_REPO}/:splat` },
+  ];
+}
+
 const MIME: Record<string, string> = {
   '.mjs': 'text/javascript; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
