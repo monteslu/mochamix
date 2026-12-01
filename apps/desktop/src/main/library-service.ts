@@ -141,6 +141,9 @@ export class LibraryService {
           subdirs.push(full);
         } else if (entry.isFile() && isStemFile(entry.name)) {
           stemFiles.push(full);
+          // seen too: a stem with no original is a track of its own (below), and the
+          // sweep must not delete it on the next scan
+          seen.add(full);
         } else if (entry.isFile() && AUDIO_EXTS.has(extname(entry.name).toLowerCase())) {
           let size = 0;
           let mtime = 0;
@@ -189,7 +192,14 @@ export class LibraryService {
       removed += this.db.sweepMissingUnder(root, seen);
     }
 
-    for (const stemPath of stemFiles) this.linkStemFile(stemPath);
+    // A stem file links to its original; one with no original (a stems-only collection,
+    // e.g. Traktor / NI stem files) becomes a track itself, playing from its stems.
+    for (const stemPath of stemFiles) {
+      if (this.linkStemFile(stemPath)) continue;
+      const isNew = !existing.has(stemPath);
+      if (await this.addFile(stemPath, isNew)) added++;
+      scanned++;
+    }
     onProgress?.({ scanned, added, current: 'done' });
     return { scanned, added, removed };
   }
@@ -199,7 +209,7 @@ export class LibraryService {
    * directory (`<base>.mp3` / .wav / …). Sets the track's stem_path so playback
    * prefers the stems. No-op if the original isn't in the library.
    */
-  private linkStemFile(stemPath: string): void {
+  private linkStemFile(stemPath: string): boolean {
     const dir = dirname(stemPath);
     const base = stemBaseName(stemPath).toLowerCase();
     const orig = this.db
@@ -212,7 +222,9 @@ export class LibraryService {
       );
     if (orig) {
       this.db.setStems(orig.id, { stemPath });
+      return true;
     }
+    return false;
   }
 
   /** Find a sibling `<base>.stem.mp4` for an original track path, if it exists. */
@@ -246,7 +258,7 @@ export class LibraryService {
         directory: dirname(path),
         filesize: st.size,
         artist: common.artist ?? null,
-        title: common.title ?? basename(path, extname(path)),
+        title: common.title ?? (isStemFile(path) ? stemBaseName(path) : basename(path, extname(path))),
         album: common.album ?? null,
         albumArtist: common.albumartist ?? null,
         genre: common.genre?.[0] ?? null,
@@ -259,6 +271,8 @@ export class LibraryService {
         channels: fmt.numberOfChannels ?? null,
         filetype: extname(path).slice(1).toLowerCase(),
       });
+      // a stems-only track plays from its own stems
+      if (isStemFile(path)) this.db.setStems(trackId, { stemPath: path });
       // If a <base>.stem.mp4 already sits next to this track, link it now so playback
       // prefers the stems (covers the "stems made on a prior run" case).
       const sibling = await this.findSiblingStem(path);

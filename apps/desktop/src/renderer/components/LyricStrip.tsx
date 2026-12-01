@@ -9,18 +9,24 @@ import { lineAt, type Lyrics } from '../../shared/lyrics.js';
  * the line or word changes: the clock is read in one rAF loop, no per-frame React work.
  */
 export function LyricStrip({ deckIndex, libraryId }: { deckIndex: number; libraryId: number | null }): React.JSX.Element | null {
-  const { bus, engine } = useDj();
+  const { bus, engine, lyrics: transcriber } = useDj();
+  const [looked, setLooked] = useState(false);
+  const [, bump] = useState(0);
+  useEffect(() => transcriber.onChange(() => bump((n) => n + 1)), [transcriber]);
   const [lyrics, setLyrics] = useState<Lyrics | null>(null);
   const [pos, setPos] = useState<{ line: number; word: number }>({ line: -1, word: -1 });
   const last = useRef('');
 
   useEffect(() => {
     setLyrics(null);
+    setLooked(false);
     if (libraryId == null) return;
     let live = true;
     const load = () =>
       void window.dj.libraryLyrics(libraryId).then((l) => {
-        if (live) setLyrics(l && l.lines.length ? l : null);
+        if (!live) return;
+        setLyrics(l && l.lines.length ? l : null);
+        setLooked(true);
       });
     load();
     // a transcription finishing elsewhere (track menu) announces itself
@@ -56,7 +62,22 @@ export function LyricStrip({ deckIndex, libraryId }: { deckIndex: number; librar
     return () => cancelAnimationFrame(raf);
   }, [lyrics, deckIndex, bus, engine]);
 
-  if (!lyrics) return null;
+  const busy = transcriber.busy.get(deckIndex);
+  if (busy) return <div className="lyric-strip lyric-busy">{busy}</div>;
+  if (!lyrics) {
+    if (!looked || libraryId == null) return null;
+    return (
+      <div className="lyric-strip lyric-none">
+        <button
+          className="tiny"
+          onClick={() => void transcriber.transcribe(deckIndex).catch((e) => console.warn('[lyrics]', e))}
+          title="Transcribe this track's lyrics with Whisper (runs on this computer; uses the vocal stem when the track has stems). The first run downloads the model."
+        >
+          ♪ transcribe lyrics
+        </button>
+      </div>
+    );
+  }
   const cur = pos.line >= 0 ? lyrics.lines[pos.line] : undefined;
   const next = lyrics.lines.slice(pos.line + 1).find((l) => l.text);
   return (

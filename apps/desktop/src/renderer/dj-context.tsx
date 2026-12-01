@@ -15,6 +15,7 @@ import { MidiClock } from './midi-clock.js';
 import { LightingMidi } from './lighting-midi.js';
 import { LinkService } from './link-service.js';
 import { VinylService } from './vinyl-service.js';
+import { LyricsTranscriber } from './lyrics-transcriber.js';
 import { applyAutoCues } from './auto-cues.js';
 import { applyLatencyPreference, restoreRouting, restoreInputs } from './audio-routing.js';
 import {
@@ -66,6 +67,7 @@ export interface DjRuntime {
   setLightingOutput: (name: string) => void;
   link: LinkService;
   vinyl: VinylService;
+  lyrics: LyricsTranscriber;
   /** True once the AudioContext has been started (needs a user gesture). */
   started: boolean;
   start: () => Promise<void>;
@@ -92,6 +94,7 @@ function buildRuntime(): {
   setLightingOutput: (name: string) => void;
   link: LinkService;
   vinyl: VinylService;
+  lyrics: LyricsTranscriber;
 } {
   // Persist `persist:true` controls (keylock, smart fader, crossfader curve, etc.)
   // to localStorage so they survive restarts.
@@ -229,12 +232,14 @@ function buildRuntime(): {
   void window.dj?.settingsGet?.('lightingOut').then((v) => v && setLightingOutput(v));
   const link = new LinkService(bus, engine, NUM_DECKS);
   const vinyl = new VinylService(engine, NUM_DECKS);
+  const lyrics = new LyricsTranscriber();
   const runtime = {
     broadcast,
     setMidiClockOutput,
     setLightingOutput,
     link,
     vinyl,
+    lyrics,
     autodj,
     keyboard,
     bus,
@@ -369,6 +374,7 @@ export function DjProvider({ children }: { children: ReactNode }): React.JSX.Ele
         setLightingOutput: runtime.setLightingOutput,
         link: runtime.link,
         vinyl: runtime.vinyl,
+        lyrics: runtime.lyrics,
         started,
         start,
       }}

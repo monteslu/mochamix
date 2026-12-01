@@ -16,6 +16,8 @@ import https from 'node:https';
 
 const ORT_VER = '1.27.0';
 const FFMPEG_CORE_VER = '0.12.10';
+// transformers.js (lyrics transcription, Whisper); pairs with ORT 1.27 like loukai's creator
+const TF_VER = '3.8.1';
 const CDN = 'https://cdn.jsdelivr.net/npm';
 const HF = 'https://huggingface.co';
 
@@ -31,6 +33,8 @@ const ASSETS: Record<string, string> = {
   'ort-wasm-simd-threaded.asyncify.mjs': `${CDN}/onnxruntime-web@${ORT_VER}/dist/ort-wasm-simd-threaded.asyncify.mjs`,
   'ort-wasm-simd-threaded.jsep.wasm': `${CDN}/onnxruntime-web@${ORT_VER}/dist/ort-wasm-simd-threaded.jsep.wasm`,
   'ort-wasm-simd-threaded.jsep.mjs': `${CDN}/onnxruntime-web@${ORT_VER}/dist/ort-wasm-simd-threaded.jsep.mjs`,
+  // its own bundled ORT imports ort.bundle.min.mjs (above) relative to this same dir
+  'transformers.min.js': `${CDN}/@huggingface/transformers@${TF_VER}/dist/transformers.min.js`,
   'ffmpeg-core.js': `${CDN}/@ffmpeg/core@${FFMPEG_CORE_VER}/dist/esm/ffmpeg-core.js`,
   'ffmpeg-core.wasm': `${CDN}/@ffmpeg/core@${FFMPEG_CORE_VER}/dist/esm/ffmpeg-core.wasm`,
 };
