@@ -345,7 +345,8 @@ export class Engine {
 
   /** List available output devices (for the routing UI). */
   async listOutputDevices(): Promise<OutputDevice[]> {
-    return AudioOutputRouter.listOutputs();
+    // Channel pairs 3-4, 5-6, ... of a multi-output default device come first.
+    return [...(this.router?.channelPairs() ?? []), ...(await AudioOutputRouter.listOutputs())];
   }
 
   /** Route a bus (master/booth/headphone) to a device id ('default' = ctx device). */

@@ -47,3 +47,17 @@ describe('balanceGains (master balance)', () => {
     expect(balanceGains(-3)).toEqual({ left: 1, right: 0 });
   });
 });
+
+import { channelPairId, parseChannelPair } from './audio-output.js';
+describe('channel-pair device ids (multi-output interfaces)', () => {
+  it('round-trips', () => {
+    expect(channelPairId(2)).toBe('default#3-4');
+    expect(parseChannelPair('default#3-4')).toBe(2);
+    expect(parseChannelPair('default#5-6')).toBe(4);
+  });
+  it('rejects anything else', () => {
+    expect(parseChannelPair('default')).toBeNull();
+    expect(parseChannelPair('default#3-5')).toBeNull();
+    expect(parseChannelPair('abcdef')).toBeNull();
+  });
+});

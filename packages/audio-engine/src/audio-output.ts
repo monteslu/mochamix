@@ -31,8 +31,23 @@ interface BusRoute {
   deviceId: string;
 }
 
+/** Virtual device id for a channel pair on the DEFAULT device (multi-out DJ interfaces). */
+export function channelPairId(firstChannel: number): string {
+  return `default#${firstChannel + 1}-${firstChannel + 2}`;
+}
+/** Parse "default#3-4" → 2 (0-based first channel); null for any other id. */
+export function parseChannelPair(id: string): number | null {
+  const m = /^default#(\d+)-(\d+)$/.exec(id);
+  if (!m) return null;
+  const a = Number(m[1]) - 1;
+  return a >= 0 && Number(m[2]) === a + 2 ? a : null;
+}
+
 export class AudioOutputRouter {
   private readonly routes = new Map<BusType, BusRoute>();
+  /** Channel-pair routing on the default device: one N-input merger into the destination. */
+  private merger: ChannelMergerNode | null = null;
+  private readonly splitters = new Map<BusType, ChannelSplitterNode>();
 
   constructor(
     private readonly ctx: AudioContext,
@@ -64,6 +79,29 @@ export class AudioOutputRouter {
         : this.buses.headphone;
   }
 
+  /** Extra outputs the default device exposes beyond 1-2 (e.g. a 4-out DJ interface). */
+  channelPairs(): Array<{ deviceId: string; label: string }> {
+    const max = this.ctx.destination.maxChannelCount;
+    const out: Array<{ deviceId: string; label: string }> = [];
+    for (let c = 2; c + 1 < max; c += 2) {
+      out.push({ deviceId: channelPairId(c), label: `System default: outputs ${c + 1}-${c + 2}` });
+    }
+    return out;
+  }
+
+  private ensureMerger(): ChannelMergerNode {
+    if (this.merger) return this.merger;
+    const dest = this.ctx.destination;
+    const n = dest.maxChannelCount;
+    dest.channelCount = n;
+    dest.channelCountMode = 'explicit';
+    // Discrete: a plain stereo connection lands on channels 1-2 (not upmixed to all).
+    dest.channelInterpretation = 'discrete';
+    this.merger = new ChannelMergerNode(this.ctx, { numberOfInputs: n });
+    this.merger.connect(dest);
+    return this.merger;
+  }
+
   /** Currently-assigned device id for a bus. */
   getDevice(bus: BusType): string {
     return this.routes.get(bus)?.deviceId ?? 'default';
@@ -84,6 +122,11 @@ export class AudioOutputRouter {
     } catch {
       /* not connected */
     }
+    const oldSplit = this.splitters.get(bus);
+    if (oldSplit) {
+      oldSplit.disconnect();
+      this.splitters.delete(bus);
+    }
     if (route.audioEl) {
       route.audioEl.pause();
       route.audioEl.srcObject = null;
@@ -97,6 +140,21 @@ export class AudioOutputRouter {
     if (deviceId === 'default') {
       node.connect(this.ctx.destination);
       route.deviceId = 'default';
+      return;
+    }
+
+    const pair = parseChannelPair(deviceId);
+    if (pair != null) {
+      if (pair + 1 >= this.ctx.destination.maxChannelCount) {
+        throw new Error(`the default output has only ${this.ctx.destination.maxChannelCount} channels`);
+      }
+      const merger = this.ensureMerger();
+      const split = new ChannelSplitterNode(this.ctx, { numberOfOutputs: 2 });
+      node.connect(split);
+      split.connect(merger, 0, pair);
+      split.connect(merger, 1, pair + 1);
+      this.splitters.set(bus, split);
+      route.deviceId = deviceId;
       return;
     }
 
@@ -118,6 +176,10 @@ export class AudioOutputRouter {
   }
 
   dispose(): void {
+    for (const s of this.splitters.values()) s.disconnect();
+    this.splitters.clear();
+    this.merger?.disconnect();
+    this.merger = null;
     for (const route of this.routes.values()) {
       route.audioEl?.pause();
       if (route.audioEl) {
