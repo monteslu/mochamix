@@ -191,7 +191,7 @@ function build(deps: McpDeps): McpServer {
   mcp.registerTool(
     'deck',
     {
-      description: 'ops (deck 1|2): load {trackId|path} | cues {cues:[{n 1-36, seconds, label?}]} (set hotcues, e.g. Cheerion's kgrd cues) | cue {cue} (jump to hotcue) | play | pause | start (jump to the start) | seek {position 0..1} | sync (match tempo+phase to the other deck) | syncLock {on} | rate {value -1..1} | volume {value 0..1} | keylock {on} | eq {low?, mid?, high?} (Mixxx scale: 1 = unity, 0 = kill, up to 4)',
+      description: 'ops (deck 1|2): load {trackId|path} | cues {cues:[{n 1-36, seconds, label?}]} (set hotcues, e.g. Cheerion kgrd cues) | cue {cue} (jump to hotcue) | play | pause | start (jump to the start) | seek {position 0..1} | sync (match tempo+phase to the other deck) | syncLock {on} | rate {value -1..1} | volume {value 0..1} | keylock {on} | eq {low?, mid?, high?} (Mixxx scale: 1 = unity, 0 = kill, up to 4)',
       inputSchema: {
         op: z.enum(['load', 'play', 'pause', 'start', 'seek', 'sync', 'syncLock', 'rate', 'volume', 'keylock', 'eq', 'cues', 'cue']),
         cues: z.array(z.object({ n: z.number(), seconds: z.number(), label: z.string().optional() })).optional(),

@@ -19,7 +19,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,css,md}\"",
-    "typecheck": "tsc --build",
+    "typecheck": "tsc --build && npm run typecheck:main --workspace apps/desktop",
     "dev": "npm run dev --workspace apps/desktop",
     "web": "npm run dev:web --workspace apps/desktop",
     "web:build": "npm run build:web --workspace apps/desktop",
