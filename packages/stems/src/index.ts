@@ -176,5 +176,3 @@ export async function generateStemsFromFile(
   if (left.length === 0) throw new Error(`decode produced no audio for ${fileName}`);
   return generateStems(left, right, sampleRate, opts);
 }
-export { transcribeLyricsInWorker } from './lyrics-client.js';
-export { DEFAULT_LYRICS_MODEL, type TranscribeOpts, type TranscribedLine } from './transcribe.js';

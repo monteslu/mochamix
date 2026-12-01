@@ -373,7 +373,7 @@ export class LibraryService {
     return found;
   }
 
-  /** Store lyrics (e.g. a transcription); null clears them so the next lookup re-runs. */
+  /** Store lyrics (e.g. lines imported from loukai); null clears them so the next lookup re-runs. */
   setLyrics(trackId: number, l: Lyrics | null): void {
     this.db.setLyrics(trackId, l ? JSON.stringify(l) : '');
   }

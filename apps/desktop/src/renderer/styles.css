@@ -2906,11 +2906,3 @@ input[type='range'].vfader::-webkit-slider-thumb {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.lyric-strip.lyric-busy {
-  font-size: 0.85em;
-  opacity: 0.75;
-}
-.lyric-strip.lyric-none {
-  min-height: 0;
-  opacity: 0.6;
-}

@@ -70,12 +70,6 @@
   force = true
 
 [[redirects]]
-  from = "/webgpu-assets/transformers.min.js"
-  to = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js"
-  status = 200
-  force = true
-
-[[redirects]]
   from = "/webgpu-assets/ffmpeg-core.js"
   to = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm/ffmpeg-core.js"
   status = 200

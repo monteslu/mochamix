@@ -1,7 +1,7 @@
 /**
  * Synced lyrics: the shared shape (main finds and stores them, the renderer shows them)
  * and the LRC parser. A line has a start time, an optional end, its text, and optionally
- * per-word times (enhanced LRC <mm:ss.xx> tags, or Whisper word timestamps).
+ * per-word times (enhanced LRC <mm:ss.xx> tags).
  */
 
 export interface LyricWord {
@@ -17,7 +17,7 @@ export interface LyricLine {
   words?: LyricWord[];
 }
 export interface Lyrics {
-  source: 'lrc' | 'tag' | 'whisper';
+  source: 'lrc' | 'tag';
   lines: LyricLine[];
 }
 

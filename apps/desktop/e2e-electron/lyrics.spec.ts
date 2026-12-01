@@ -24,10 +24,11 @@ test('lyrics: a .lrc next to the track shows on the deck in time, and ly: finds 
     await expect(strip.locator('.lyric-now .sung')).toHaveCount(3, { timeout: 3000 }); // word by word
     await page.screenshot({ path: 'test-results/lyrics.png' });
 
-    // a track without lyrics offers transcription instead
+    // a track without lyrics shows no strip
     const other = await page.evaluate(async () => (await window.dj.libraryQuery({})).find((t) => t.title === 'instrumental')!.id);
     await mcp('deck', { deck: 2, op: 'load', trackId: other });
-    await expect(page.locator('.deck').nth(1).locator('.lyric-none button')).toHaveText(/transcribe lyrics/, { timeout: 5000 });
+    await page.waitForTimeout(1000);
+    await expect(page.locator('.deck').nth(1).locator('.lyric-strip')).toHaveCount(0);
 
     // searchable by lyrics
     const hits = await page.evaluate(() => window.dj.libraryQuery({ search: 'ly:neon' }));
