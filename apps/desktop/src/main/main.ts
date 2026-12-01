@@ -23,7 +23,7 @@ import { existsSync, cpSync, renameSync, writeFileSync, statSync } from 'node:fs
 import { dirname, join, normalize, basename, extname } from 'node:path';
 import { LibraryService } from './library-service.js';
 import type { QueryOptions } from '@dj/db';
-import type { StoredCue } from '../shared/ipc.js';
+import type { StoredCue, TrackMetadataPatch } from '../shared/ipc.js';
 import { isWebGpuPath, resolveWebGpuPath, ensureModel } from '@dj/stems/asset-server';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -112,8 +112,14 @@ function safeSize(p: string): number {
 // (vkAcquireNextImageKHR hangs / GPU process crash), so WebGPU needs X11 ozone —
 // forced both here AND via ELECTRON_OZONE_PLATFORM_HINT in run-electron.mjs (the
 // commandLine switch alone is read too late on a Wayland session).
-app.commandLine.appendSwitch('enable-unsafe-webgpu');
-app.commandLine.appendSwitch('enable-features', 'Vulkan');
+// Headless runs (the Electron e2e suite: --ozone-platform=headless) have no display to
+// present to, and the Vulkan feature segfaults the GPU process there; skip it so the
+// e2e harness can drive the real app. Normal launches are unaffected.
+const HEADLESS = process.argv.includes('--ozone-platform=headless');
+if (!HEADLESS) {
+  app.commandLine.appendSwitch('enable-unsafe-webgpu');
+  app.commandLine.appendSwitch('enable-features', 'Vulkan');
+}
 // NOTE: do NOT force ozone-platform=x11 here. On a Wayland session that forces the
 // window to present via XWayland and FAILS ("GetGeometry failed for window 1" → no
 // window). Keep the window on the auto-picked (Wayland) ozone; WebGPU/Vulkan COMPUTE
@@ -241,10 +247,14 @@ function createWindow(): BrowserWindow {
     minHeight: 600,
     backgroundColor: '#0f0c08',
     title: 'MochaMix',
+    // Headless (e2e): no display surface exists, so render offscreen (a normal window
+    // segfaults under --ozone-platform=headless).
+    show: !HEADLESS,
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      offscreen: HEADLESS,
       // A DJ app is driven by a hardware controller, not the screen — it must keep
       // rendering at full rate even when the window loses focus (you're looking at the
       // decks, touching the controller). Electron throttles rAF on unfocused/occluded
@@ -520,6 +530,30 @@ ipcMain.handle('library:renamePlaylist', (_e, plId: number, name: string) =>
   getLibrary().db.renamePlaylist(plId, name),
 );
 ipcMain.handle('library:deletePlaylist', (_e, plId: number) => getLibrary().db.deletePlaylist(plId));
+// ── Crates ───────────────────────────────────────────────────────────────────
+ipcMain.handle('library:createCrate', (_e, name: string) => getLibrary().db.createCrate(name));
+ipcMain.handle('library:addToCrate', (_e, c: number, t: number) => getLibrary().db.addToCrate(c, t));
+ipcMain.handle('library:removeFromCrate', (_e, c: number, t: number) => getLibrary().db.removeFromCrate(c, t));
+ipcMain.handle('library:renameCrate', (_e, c: number, name: string) => getLibrary().db.renameCrate(c, name));
+ipcMain.handle('library:deleteCrate', (_e, c: number) => getLibrary().db.deleteCrate(c));
+ipcMain.handle('library:cratesForTrack', (_e, t: number) => getLibrary().db.cratesForTrack(t));
+// ── History: one session playlist per launch, created on the first logged play ──
+let historySession: number | null = null;
+function logHistory(trackId: number): void {
+  const db = getLibrary().db;
+  if (historySession == null) {
+    const d = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    historySession = db.startHistorySession(
+      `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`,
+    );
+  }
+  db.logHistory(historySession, trackId);
+}
+ipcMain.handle('library:history', () => getLibrary().db.listHistory());
+ipcMain.handle('library:updateTrack', (_e, id: number, patch: TrackMetadataPatch) =>
+  getLibrary().db.updateTrackMetadata(id, patch),
+);
 ipcMain.handle(
   'library:setAnalysis',
   (
@@ -561,7 +595,10 @@ ipcMain.handle('stems:save', async (_e, id: number, data: ArrayBuffer) => {
   getLibrary().db.setStems(id, { stemPath });
   return stemPath;
 });
-ipcMain.handle('library:incrementPlay', (_e, id: number) => getLibrary().incrementPlayCount(id));
+ipcMain.handle('library:incrementPlay', (_e, id: number) => {
+  getLibrary().incrementPlayCount(id);
+  logHistory(id);
+});
 ipcMain.handle('track:cover', (_e, path: string) => getLibrary().getCover(path));
 
 // IPC: save a recording (WAV ArrayBuffer) to disk. Defaults to a Recordings

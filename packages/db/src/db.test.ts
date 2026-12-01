@@ -301,3 +301,66 @@ describe('LibraryDb', () => {
     expect(db.allTrackPaths().has('/music/back.mp3')).toBe(true);
   });
 });
+
+describe('LibraryDb: crates, history, metadata edits', () => {
+  let db: LibraryDb;
+  beforeEach(() => {
+    db = new LibraryDb(':memory:');
+  });
+  const add = (title: string) =>
+    db.upsertTrack({ location: `/m/${title}.mp3`, title, artist: 'A' } as never);
+
+  it('crates: create, add, remove, rename, delete, membership', () => {
+    const a = add('a');
+    const b = add('b');
+    const c = db.createCrate('Warmup');
+    db.addToCrate(c, a);
+    db.addToCrate(c, b);
+    db.addToCrate(c, b); // idempotent
+    expect(db.crateTracks(c).map((t) => t.title).sort()).toEqual(['a', 'b']);
+    expect(db.cratesForTrack(a)).toEqual([c]);
+    db.removeFromCrate(c, a);
+    expect(db.crateTracks(c).map((t) => t.title)).toEqual(['b']);
+    db.renameCrate(c, 'Peak');
+    expect(db.listCrates()[0]).toMatchObject({ id: c, name: 'Peak', count: 1 });
+    db.deleteCrate(c);
+    expect(db.listCrates()).toEqual([]);
+    expect(db.cratesForTrack(b)).toEqual([]);
+  });
+
+  it('history: a session logs plays in order, skips immediate repeats, hides from playlists', () => {
+    const a = add('a');
+    const b = add('b');
+    const s = db.startHistorySession('2026-12-01 21:00');
+    db.logHistory(s, a);
+    db.logHistory(s, a);
+    db.logHistory(s, b);
+    db.logHistory(s, a);
+    expect(db.playlistTracks(s).map((t) => t.title)).toEqual(['a', 'b', 'a']);
+    expect(db.listHistory()).toEqual([{ id: s, name: '2026-12-01 21:00', count: 3 }]);
+    expect(db.listPlaylists().some((p) => p.id === s)).toBe(false);
+    db.startHistorySession('empty'); // empty sessions are not listed
+    expect(db.listHistory()).toHaveLength(1);
+  });
+
+  it('updateTrackMetadata edits only the provided fields and clamps rating', () => {
+    const a = add('a');
+    db.updateTrackMetadata(a, { comment: 'banger', rating: 9, title: 'A!' });
+    const t = db.getTrack(a)!;
+    expect(t.comment).toBe('banger');
+    expect(t.rating).toBe(5);
+    expect(t.title).toBe('A!');
+    expect(t.artist).toBe('A');
+  });
+
+  it('sorts by Camelot key numerically and by path', () => {
+    const x = add('x');
+    const y = add('y');
+    const z = add('z');
+    db.updateTrackMetadata(x, { key: '10A' });
+    db.updateTrackMetadata(y, { key: '2A' });
+    db.updateTrackMetadata(z, { key: '2B' });
+    expect(db.queryTracks({ sortColumn: 'key' }).map((t) => t.key)).toEqual(['2A', '2B', '10A']);
+    expect(db.queryTracks({ sortColumn: 'path', sortDesc: true }).map((t) => t.title)).toEqual(['z', 'y', 'x']);
+  });
+});

@@ -20,6 +20,10 @@ export const COLUMN_IDS = [
   'year',
   'added',
   'path',
+  'rating',
+  'plays',
+  'lastPlayed',
+  'comment',
   'stems',
 ] as const;
 export type ColumnId = (typeof COLUMN_IDS)[number];
@@ -40,6 +44,10 @@ const DEFAULTS: ColumnWidths = {
   year: 60,
   added: 90,
   path: 260,
+  rating: 84,
+  plays: 56,
+  lastPlayed: 96,
+  comment: 180,
   stems: 92,
 };
 
@@ -56,6 +64,10 @@ const DEFAULT_VISIBLE: Record<ColumnId, boolean> = {
   year: false,
   added: false,
   path: false,
+  rating: true,
+  plays: false,
+  lastPlayed: false,
+  comment: false,
   stems: true,
 };
 

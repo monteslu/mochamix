@@ -5,7 +5,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { LibTrack } from '../../shared/ipc.js';
+import type { LibTrack, TrackMetadataPatch } from '../../shared/ipc.js';
 import type { StemStatus } from '../stem-queue.js';
 import { useDj, useControlValue, NUM_DECKS } from '../dj-context.js';
 import { deck as deckGroup, DeckKeys, LIBRARY, LibraryKeys } from '@dj/control-bus';
@@ -19,6 +19,19 @@ import { ContextMenu, type ContextMenuState, type MenuItem } from './ContextMenu
 import { usePrompt } from './PromptModal.js';
 import { TrackInfoModal } from './TrackInfoModal.js';
 
+/** Track color palette (Mixxx/rekordbox-style row colors), 0xRRGGBB. */
+const TRACK_COLORS: Array<{ name: string; rgb: number }> = [
+  { name: 'Red', rgb: 0xe0484f },
+  { name: 'Orange', rgb: 0xf08a24 },
+  { name: 'Yellow', rgb: 0xe8d23c },
+  { name: 'Green', rgb: 0x39b54a },
+  { name: 'Aqua', rgb: 0x2ab3c4 },
+  { name: 'Blue', rgb: 0x3d7bf2 },
+  { name: 'Purple', rgb: 0x9a5cf0 },
+  { name: 'Pink', rgb: 0xe85fb0 },
+];
+const cssRgb = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
+
 // Web demo build (no Electron file layer): swaps "+ add folder" for "+ add track", etc.
 const IS_WEB = (window as unknown as { __DJ_WEB__?: boolean }).__DJ_WEB__ === true;
 
@@ -29,15 +42,37 @@ const COLUMNS: { id: ColumnId; label: string; sort: SortCol | null }[] = [
   { id: 'album', label: 'ALBUM', sort: 'album' },
   { id: 'genre', label: 'GENRE', sort: 'genre' },
   { id: 'bpm', label: 'BPM', sort: 'bpm' },
-  { id: 'key', label: 'KEY', sort: null },
+  { id: 'key', label: 'KEY', sort: 'key' },
   { id: 'time', label: 'TIME', sort: 'duration' },
-  { id: 'year', label: 'YEAR', sort: null },
+  { id: 'year', label: 'YEAR', sort: 'year' },
   { id: 'added', label: 'ADDED', sort: 'dateAdded' },
-  { id: 'path', label: 'PATH', sort: null },
+  { id: 'path', label: 'PATH', sort: 'path' },
+  { id: 'rating', label: 'RATING', sort: 'rating' },
+  { id: 'plays', label: 'PLAYS', sort: 'timesPlayed' },
+  { id: 'lastPlayed', label: 'LAST PLAYED', sort: 'lastPlayed' },
+  { id: 'comment', label: 'COMMENT', sort: 'comment' },
   { id: 'stems', label: 'STEMS', sort: 'stems' },
 ];
 
-type SortCol = 'artist' | 'title' | 'album' | 'bpm' | 'duration' | 'genre' | 'stems' | 'dateAdded';
+type SortCol =
+  | 'artist'
+  | 'title'
+  | 'album'
+  | 'bpm'
+  | 'duration'
+  | 'genre'
+  | 'stems'
+  | 'dateAdded'
+  | 'key'
+  | 'year'
+  | 'path'
+  | 'rating'
+  | 'timesPlayed'
+  | 'lastPlayed'
+  | 'comment';
+
+/** What the table is showing: the whole library, or one playlist / crate / history session. */
+type View = { kind: 'all' } | { kind: 'playlist' | 'crate' | 'history'; id: number };
 
 // Demo rows for visual development (?demo) — no DB/IPC needed.
 const DEMO_TRACKS: LibTrack[] = (
@@ -111,7 +146,14 @@ export function Library(): React.JSX.Element {
   // Playlists: the sidebar list + which one is active (null = All Tracks). When a playlist is
   // active, refresh() loads its tracks (in playlist order) instead of the full library query.
   const [playlists, setPlaylists] = useState<Array<{ id: number; name: string; hidden: number }>>([]);
-  const [activePlaylist, setActivePlaylist] = useState<number | null>(null);
+  const [crates, setCrates] = useState<Array<{ id: number; name: string; count: number }>>([]);
+  const [history, setHistory] = useState<Array<{ id: number; name: string; count: number }>>([]);
+  const [view, setView] = useState<View>({ kind: 'all' });
+  const activePlaylist = view.kind === 'playlist' ? view.id : null;
+  const setActivePlaylist = useCallback(
+    (id: number | null) => setView(id == null ? { kind: 'all' } : { kind: 'playlist', id }),
+    [],
+  );
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
   const [infoTrack, setInfoTrack] = useState<LibTrack | null>(null);
   const { prompt, modal: promptModal } = usePrompt();
@@ -124,9 +166,18 @@ export function Library(): React.JSX.Element {
       /* ignore */
     }
   }, []);
+  const loadCrates = useCallback(async () => {
+    try {
+      setCrates((await window.dj?.libraryCrates?.()) ?? []);
+      setHistory((await window.dj?.libraryHistory?.()) ?? []);
+    } catch {
+      /* ignore */
+    }
+  }, []);
   useEffect(() => {
     void loadPlaylists();
-  }, [loadPlaylists]);
+    void loadCrates();
+  }, [loadPlaylists, loadCrates]);
 
   const refresh = useCallback(async () => {
     if (new URLSearchParams(location.search).has('demo')) {
@@ -139,9 +190,12 @@ export function Library(): React.JSX.Element {
     }
     try {
       let rows: LibTrack[];
-      if (activePlaylist != null && window.dj.libraryPlaylistTracks) {
-        // playlist view — tracks in playlist order; the text search still filters client-side
-        rows = await window.dj.libraryPlaylistTracks(activePlaylist);
+      if (view.kind !== 'all') {
+        // playlist / history (ordered) or crate view; the text search filters client-side
+        rows =
+          view.kind === 'crate'
+            ? await window.dj.libraryCrateTracks(view.id)
+            : await window.dj.libraryPlaylistTracks(view.id);
         const q = search.trim().toLowerCase();
         if (q) {
           rows = rows.filter((t) =>
@@ -160,7 +214,7 @@ export function Library(): React.JSX.Element {
       );
       console.error('library query failed:', err);
     }
-  }, [search, sortCol, sortDesc, activePlaylist]);
+  }, [search, sortCol, sortDesc, view]);
 
   useEffect(() => {
     void refresh();
@@ -305,8 +359,10 @@ export function Library(): React.JSX.Element {
         coverPath: track.location,
         libraryId: track.id,
       });
+      // The load logged a play into this session's history; refresh the sidebar counts.
+      setTimeout(() => void loadCrates(), 250);
     },
-    [engine, bus, analysis, started, start],
+    [engine, bus, analysis, started, start, loadCrates],
   );
 
   // --- Controller library navigation + loading ([Library]/[Playlist] controls) ---
@@ -451,6 +507,54 @@ export function Library(): React.JSX.Element {
     await loadPlaylists();
   }, [activePlaylist, playlists, loadPlaylists, prompt]);
 
+  // --- Crates -----------------------------------------------------------------
+  const createCrateWith = useCallback(
+    async (trackId?: number) => {
+      const name = (await prompt({ title: 'New crate', placeholder: 'Crate name', okLabel: 'Create' }))?.trim();
+      if (!name) return;
+      const id = await window.dj?.libraryCreateCrate?.(name);
+      if (id && trackId != null) await window.dj?.libraryAddToCrate?.(id, trackId);
+      await loadCrates();
+    },
+    [loadCrates, prompt],
+  );
+  const toggleCrate = useCallback(
+    async (trackId: number, crateId: number, inCrate: boolean) => {
+      if (inCrate) await window.dj?.libraryRemoveFromCrate?.(crateId, trackId);
+      else await window.dj?.libraryAddToCrate?.(crateId, trackId);
+      await loadCrates();
+      if (view.kind === 'crate' && view.id === crateId) void refresh();
+    },
+    [loadCrates, refresh, view],
+  );
+  const renameCrate = useCallback(
+    async (crateId: number) => {
+      const cur = crates.find((c) => c.id === crateId)?.name ?? '';
+      const name = (await prompt({ title: 'Rename crate', initial: cur, okLabel: 'Rename' }))?.trim();
+      if (!name) return;
+      await window.dj?.libraryRenameCrate?.(crateId, name);
+      await loadCrates();
+    },
+    [crates, loadCrates, prompt],
+  );
+  const deleteCrate = useCallback(
+    async (crateId: number) => {
+      const name = crates.find((c) => c.id === crateId)?.name ?? 'this crate';
+      const ok = await prompt({ title: `Delete crate "${name}"? Tracks stay in your library.`, confirm: true, okLabel: 'Delete' });
+      if (!ok) return;
+      await window.dj?.libraryDeleteCrate?.(crateId);
+      if (view.kind === 'crate' && view.id === crateId) setView({ kind: 'all' });
+      await loadCrates();
+    },
+    [crates, loadCrates, prompt, view],
+  );
+
+  // --- Metadata edits (rating / color / comment / info dialog) ---------------
+  const updateTrack = useCallback(async (id: number, patch: TrackMetadataPatch) => {
+    await window.dj?.libraryUpdateTrack?.(id, patch);
+    setTracks((prev) => prev.map((t) => (t.id === id ? { ...t, ...(patch as Partial<LibTrack>) } : t)));
+  }, []);
+
   // --- Right-click context menu --------------------------------------------
   const openRowMenu = useCallback(
     (e: React.MouseEvent, t: LibTrack, i: number) => {
@@ -493,10 +597,46 @@ export function Library(): React.JSX.Element {
         },
         { label: 'Re-analyze', icon: '↻', onClick: () => void reanalyzeTrack(t) },
         { separator: true },
+        {
+          label: 'Rating',
+          icon: '★',
+          items: [0, 1, 2, 3, 4, 5].map((r) => ({
+            label: r === 0 ? 'No rating' : '★'.repeat(r),
+            onClick: () => void updateTrack(t.id, { rating: r }),
+          })),
+        },
+        {
+          label: 'Color',
+          icon: '●',
+          items: [
+            { label: 'No color', onClick: () => void updateTrack(t.id, { color: null }) },
+            ...TRACK_COLORS.map((c) => ({
+              label: c.name,
+              icon: '●',
+              onClick: () => void updateTrack(t.id, { color: c.rgb }),
+            })),
+          ],
+        },
         { separator: true },
-        { label: 'Info', icon: 'ⓘ', onClick: () => setInfoTrack(t) },
+        { label: 'Info / edit tags…', icon: 'ⓘ', onClick: () => setInfoTrack(t) },
       ];
       setCtxMenu({ x: e.clientX, y: e.clientY, items });
+      // Crate membership needs a lookup; patch the submenu in once it resolves.
+      void window.dj?.libraryCratesForTrack?.(t.id).then((member) => {
+        const crateItems: MenuItem[] = [
+          { label: 'New crate…', icon: '＋', onClick: () => void createCrateWith(t.id) },
+          ...(crates.length ? [{ separator: true } as MenuItem] : []),
+          ...crates.map((c) => {
+            const inCrate = member.includes(c.id);
+            return { label: `${inCrate ? '✓ ' : '   '}${c.name}`, onClick: () => void toggleCrate(t.id, c.id, inCrate) };
+          }),
+        ];
+        setCtxMenu((cur) =>
+          cur && cur.items === items
+            ? { ...cur, items: [...items.slice(0, 3), { label: 'Crates', icon: '▦', items: crateItems }, ...items.slice(3)] }
+            : cur,
+        );
+      });
     },
     [
       bus,
@@ -508,6 +648,10 @@ export function Library(): React.JSX.Element {
       removeFromActivePlaylist,
       updateRowBpm,
       reanalyzeTrack,
+      updateTrack,
+      crates,
+      createCrateWith,
+      toggleCrate,
     ],
   );
 
@@ -643,6 +787,61 @@ export function Library(): React.JSX.Element {
               </button>
             </div>
           )}
+          {!IS_WEB && (
+            <>
+              <div className="pl-heading">
+                <span>Crates</span>
+                <button className="pl-add" title="New crate" onClick={() => void createCrateWith()}>
+                  ＋
+                </button>
+              </div>
+              {crates.length === 0 && <div className="pl-empty">No crates yet</div>}
+              {crates.map((c) => (
+                <button
+                  key={`c${c.id}`}
+                  className={`pl-item${view.kind === 'crate' && view.id === c.id ? ' active' : ''}`}
+                  onClick={() => setView({ kind: 'crate', id: c.id })}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setCtxMenu({
+                      x: e.clientX,
+                      y: e.clientY,
+                      items: [
+                        { label: 'Rename…', icon: '✎', onClick: () => void renameCrate(c.id) },
+                        { label: 'Delete', icon: '🗑', onClick: () => void deleteCrate(c.id) },
+                      ],
+                    });
+                  }}
+                  onDragOver={(e) => {
+                    if (e.dataTransfer.types.includes('application/x-dj-track-id')) e.preventDefault();
+                  }}
+                  onDrop={(e) => {
+                    const id = Number(e.dataTransfer.getData('application/x-dj-track-id'));
+                    if (id) void toggleCrate(id, c.id, false);
+                  }}
+                  title="Click to view · drop a track to add · right-click to rename or delete"
+                >
+                  <span className="pl-icon">▦</span> {c.name}
+                  <span className="pl-count">{c.count}</span>
+                </button>
+              ))}
+              <div className="pl-heading">
+                <span>History</span>
+              </div>
+              {history.length === 0 && <div className="pl-empty">Nothing played yet</div>}
+              {history.slice(0, 30).map((h) => (
+                <button
+                  key={`h${h.id}`}
+                  className={`pl-item${view.kind === 'history' && view.id === h.id ? ' active' : ''}`}
+                  onClick={() => setView({ kind: 'history', id: h.id })}
+                  title="Tracks loaded in this session, in play order"
+                >
+                  <span className="pl-icon">⟲</span> {h.name}
+                  <span className="pl-count">{h.count}</span>
+                </button>
+              ))}
+            </>
+          )}
         </aside>
 
       <div className="library-table-wrap">
@@ -697,6 +896,8 @@ export function Library(): React.JSX.Element {
                   else rowRefs.current.delete(t.id);
                 }}
                 className={selected === t.id ? 'selected' : ''}
+                style={t.color ? ({ '--row-color': cssRgb(t.color) } as React.CSSProperties) : undefined}
+                data-color={t.color ? '1' : undefined}
                 draggable
                 onDragStart={(e) => {
                   e.dataTransfer.setData('application/x-dj-track-id', String(t.id));
@@ -737,6 +938,18 @@ export function Library(): React.JSX.Element {
                 {visible.path && (
                   <td className="lib-path" title={t.location}>{t.location}</td>
                 )}
+                {visible.rating && (
+                  <td className="lib-rating">
+                    <RatingCell rating={t.rating ?? 0} onSet={(r) => void updateTrack(t.id, { rating: r })} />
+                  </td>
+                )}
+                {visible.plays && <td className="num">{t.timesPlayed || ''}</td>}
+                {visible.lastPlayed && (
+                  <td className="lib-added" title={t.lastPlayed ?? ''}>{fmtAdded(t.lastPlayed ?? null)}</td>
+                )}
+                {visible.comment && (
+                  <CommentCell comment={t.comment ?? ''} onSet={(c) => void updateTrack(t.id, { comment: c || null })} />
+                )}
                 {visible.stems && (
                   <td className="stem-cell">
                     <StemCell track={t} status={stemStatus} onGenerate={generateStems} />
@@ -765,8 +978,79 @@ export function Library(): React.JSX.Element {
       </div>
       <ContextMenu state={ctxMenu} onClose={() => setCtxMenu(null)} />
       {promptModal}
-      {infoTrack && <TrackInfoModal track={infoTrack} onClose={() => setInfoTrack(null)} />}
+      {infoTrack && (
+        <TrackInfoModal
+          track={infoTrack}
+          onClose={() => setInfoTrack(null)}
+          onSave={IS_WEB ? undefined : (patch) => void updateTrack(infoTrack.id, patch)}
+        />
+      )}
     </section>
+  );
+}
+
+/** 5 clickable stars; clicking the current rating clears it. */
+function RatingCell({ rating, onSet }: { rating: number; onSet: (r: number) => void }): React.JSX.Element {
+  const [hover, setHover] = useState(0);
+  const shown = hover || rating;
+  return (
+    <span className="stars" onMouseLeave={() => setHover(0)}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <span
+          key={n}
+          className={n <= shown ? 'star on' : 'star'}
+          onMouseEnter={() => setHover(n)}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSet(n === rating ? 0 : n);
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          ★
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** Comment cell: double-click to edit inline, Enter saves, Esc cancels. */
+function CommentCell({ comment, onSet }: { comment: string; onSet: (c: string) => void }): React.JSX.Element {
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState(comment);
+  if (editing) {
+    return (
+      <td className="lib-comment editing" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+        <input
+          autoFocus
+          value={val}
+          onChange={(e) => setVal(e.target.value)}
+          onBlur={() => {
+            setEditing(false);
+            if (val !== comment) onSet(val.trim());
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+            if (e.key === 'Escape') {
+              setVal(comment);
+              setEditing(false);
+            }
+          }}
+        />
+      </td>
+    );
+  }
+  return (
+    <td
+      className="lib-comment"
+      title={comment ? `${comment} (double-click to edit)` : 'Double-click to add a comment'}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        setVal(comment);
+        setEditing(true);
+      }}
+    >
+      {comment}
+    </td>
   );
 }
 

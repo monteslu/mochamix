@@ -48,6 +48,9 @@ export interface LibTrack {
   stemPath: string | null;
   /** Epoch ms stems were generated; 0 = none. */
   stemsGeneratedAt: number;
+  comment?: string | null;
+  lastPlayed?: string | null;
+  color?: number | null;
 }
 
 /** A stored cue (mirrors @dj/db CueRow minus ids). type: 1 hotcue, 2 main cue, 4 loop,
@@ -60,6 +63,22 @@ export interface StoredCue {
   hotcue: number;
   label: string | null;
   color: number | null;
+}
+
+/** Mirrors @dj/db TrackMetadataPatch. */
+export interface TrackMetadataPatch {
+  artist?: string | null;
+  title?: string | null;
+  album?: string | null;
+  albumArtist?: string | null;
+  genre?: string | null;
+  composer?: string | null;
+  comment?: string | null;
+  year?: string | null;
+  trackNumber?: string | null;
+  rating?: number;
+  color?: number | null;
+  key?: string | null;
 }
 
 export interface LibQuery {
@@ -173,6 +192,19 @@ export interface DjApi {
   libraryRemoveFromPlaylist: (plId: number, trackId: number) => Promise<void>;
   libraryRenamePlaylist: (plId: number, name: string) => Promise<void>;
   libraryDeletePlaylist: (plId: number) => Promise<void>;
+  // crates (unordered tag collections)
+  libraryCrates: () => Promise<Array<{ id: number; name: string; count: number }>>;
+  libraryCrateTracks: (id: number) => Promise<LibTrack[]>;
+  libraryCreateCrate: (name: string) => Promise<number>;
+  libraryAddToCrate: (crateId: number, trackId: number) => Promise<void>;
+  libraryRemoveFromCrate: (crateId: number, trackId: number) => Promise<void>;
+  libraryRenameCrate: (crateId: number, name: string) => Promise<void>;
+  libraryDeleteCrate: (crateId: number) => Promise<void>;
+  libraryCratesForTrack: (trackId: number) => Promise<number[]>;
+  // history (one session per launch, logged on every deck load)
+  libraryHistory: () => Promise<Array<{ id: number; name: string; count: number }>>;
+  /** Edit user metadata (title/artist/…/comment/rating/color/key). */
+  libraryUpdateTrack: (id: number, patch: TrackMetadataPatch) => Promise<void>;
   /** Save generated .stem.mp4 bytes next to the track + link it. Returns the path. */
   saveStems: (id: number, data: ArrayBuffer) => Promise<string | null>;
 

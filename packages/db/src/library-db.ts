@@ -8,7 +8,7 @@
 import { SqliteDb } from './sqlite.js';
 import { migrate } from './schema.js';
 import { parseSearch } from './search.js';
-import { CueType, type CueRow, type TrackInput, type TrackRow } from './types.js';
+import { CueType, type CueRow, type TrackInput, type TrackRow, type TrackMetadataPatch } from './types.js';
 
 export interface QueryOptions {
   search?: string;
@@ -30,11 +30,21 @@ const SORTABLE = new Set([
   'dateAdded',
   'timesPlayed',
   'stems',
+  'key',
+  'path',
+  'comment',
+  'lastPlayed',
+  'color',
 ]);
 
 const SORT_COLUMN_SQL: Record<string, string> = {
   dateAdded: 'datetime_added',
   timesPlayed: 'timesplayed',
+  path: 't.location',
+  // Camelot keys sort numerically (2A before 10A), then A before B.
+  key: "CAST(key AS INTEGER), key",
+  lastPlayed: 'last_played_at',
+  comment: 'comment COLLATE NOCASE',
   // Stems: tracks that HAVE a generated .stem.mp4 first, then by title. The leading
   // expression is a boolean (1/0); appending title makes it the tiebreaker.
   stems: "(CASE WHEN stem_path IS NOT NULL AND stem_path != '' THEN 1 ELSE 0 END)",
@@ -305,7 +315,8 @@ export class LibraryDb {
              l.bpm, l.first_beat_frame AS firstBeatFrame,
              l.key, l.rating, l.color, l.datetime_added AS dateAdded,
              l.timesplayed AS timesPlayed, l.filetype,
-             l.stem_path AS stemPath, l.stems_generated_at AS stemsGeneratedAt
+             l.stem_path AS stemPath, l.stems_generated_at AS stemsGeneratedAt,
+             l.comment, l.last_played_at AS lastPlayed
       FROM library l JOIN track_locations t ON l.location = t.id
       WHERE l.mixxx_deleted = 0 AND t.fs_deleted = 0 AND (${search.where})`;
     const params: unknown[] = [...search.params];
@@ -398,6 +409,28 @@ export class LibraryDb {
       .run(crateId, trackId);
   }
 
+  removeFromCrate(crateId: number, trackId: number): void {
+    this.db.prepare('DELETE FROM crate_tracks WHERE crate_id = ? AND track_id = ?').run(crateId, trackId);
+  }
+
+  renameCrate(crateId: number, name: string): void {
+    this.db.prepare('UPDATE crates SET name = ? WHERE id = ?').run(name, crateId);
+  }
+
+  deleteCrate(crateId: number): void {
+    // crate_tracks FK is ON DELETE CASCADE.
+    this.db.prepare('DELETE FROM crates WHERE id = ?').run(crateId);
+  }
+
+  /** Crate ids a track belongs to (for the row menu's checkmarks). */
+  cratesForTrack(trackId: number): number[] {
+    return (
+      this.db.prepare('SELECT crate_id FROM crate_tracks WHERE track_id = ?').all(trackId) as Array<{
+        crate_id: number;
+      }>
+    ).map((r) => r.crate_id);
+  }
+
   crateTracks(crateId: number): TrackRow[] {
     const ids = this.db
       .prepare('SELECT track_id FROM crate_tracks WHERE crate_id = ?')
@@ -441,7 +474,8 @@ export class LibraryDb {
              l.bpm, l.first_beat_frame AS firstBeatFrame,
              l.key, l.rating, l.color, l.datetime_added AS dateAdded,
              l.timesplayed AS timesPlayed, l.filetype,
-             l.stem_path AS stemPath, l.stems_generated_at AS stemsGeneratedAt
+             l.stem_path AS stemPath, l.stems_generated_at AS stemsGeneratedAt,
+             l.comment, l.last_played_at AS lastPlayed
       FROM playlist_tracks pt
       JOIN library l ON pt.track_id = l.id
       JOIN track_locations t ON l.location = t.id
@@ -508,6 +542,62 @@ export class LibraryDb {
         .run(toPos, playlistId);
     });
     tx();
+  }
+
+  // --- History (Mixxx: one hidden=2 playlist per session) -------------------
+
+  /** Start a new history session playlist (call once per app launch). */
+  startHistorySession(name: string): number {
+    return this.createPlaylist(name, 2);
+  }
+
+  /** Append a played track to a history session, skipping an immediate repeat. */
+  logHistory(sessionId: number, trackId: number): void {
+    const last = this.db
+      .prepare('SELECT track_id FROM playlist_tracks WHERE playlist_id = ? ORDER BY position DESC LIMIT 1')
+      .get(sessionId) as { track_id: number } | undefined;
+    if (last?.track_id === trackId) return;
+    this.addToPlaylist(sessionId, trackId);
+  }
+
+  /** History sessions, newest first, with track counts (empty sessions omitted). */
+  listHistory(): Array<{ id: number; name: string; count: number }> {
+    return this.db
+      .prepare(
+        `SELECT p.id, p.name, COUNT(pt.track_id) AS count
+         FROM playlists p JOIN playlist_tracks pt ON pt.playlist_id = p.id
+         WHERE p.hidden = 2 GROUP BY p.id ORDER BY p.id DESC`,
+      )
+      .all() as Array<{ id: number; name: string; count: number }>;
+  }
+
+  // --- Track metadata edits -------------------------------------------------
+
+  /** Update user-editable metadata. Only provided fields change. */
+  updateTrackMetadata(id: number, patch: TrackMetadataPatch): void {
+    const map: Record<keyof TrackMetadataPatch, string> = {
+      artist: 'artist',
+      title: 'title',
+      album: 'album',
+      albumArtist: 'album_artist',
+      genre: 'genre',
+      composer: 'composer',
+      comment: 'comment',
+      year: 'year',
+      trackNumber: 'tracknumber',
+      rating: 'rating',
+      color: 'color',
+      key: 'key',
+    };
+    const sets: string[] = [];
+    const params: unknown[] = [];
+    for (const [k, col] of Object.entries(map) as Array<[keyof TrackMetadataPatch, string]>) {
+      if (patch[k] === undefined) continue;
+      sets.push(`${col} = ?`);
+      params.push(k === 'rating' ? Math.max(0, Math.min(5, Math.round(Number(patch[k]) || 0))) : patch[k]);
+    }
+    if (!sets.length) return;
+    this.db.prepare(`UPDATE library SET ${sets.join(', ')} WHERE id = ?`).run(...params, id);
   }
 
   // --- Directories ----------------------------------------------------------

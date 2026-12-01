@@ -1,0 +1,43 @@
+import { test, expect } from '@playwright/test';
+import { launchApp, makeMusicFolder } from './app.js';
+
+test('library: crates, ratings, comments, history and tag edits persist', async () => {
+  const { page, mcp, close, profile } = await launchApp();
+  try {
+    const r = await mcp('library', { op: 'addFolder', path: makeMusicFolder(profile) });
+    expect(r.error).toBeUndefined();
+    await expect.poll(() => page.evaluate(() => window.dj.libraryCount()), { timeout: 30_000 }).toBe(3);
+    await page.reload();
+    await page.waitForSelector('.library-table tbody tr');
+
+    // crate: create via IPC, then the sidebar shows it
+    const firstId: number = await page.evaluate(async () => (await window.dj.libraryQuery({ limit: 1 }))[0]!.id);
+    await page.evaluate(async (id) => {
+      const c = await window.dj.libraryCreateCrate('Warmup');
+      await window.dj.libraryAddToCrate(c, id);
+      await window.dj.libraryUpdateTrack(id, { rating: 4, comment: 'opener' });
+    }, firstId);
+    await page.screenshot({ path: 'test-results/library-before.png' });
+    const t = await page.evaluate(async (id) => (await window.dj.libraryQuery({})).find((x) => x.id === id), firstId);
+    expect(t?.rating).toBe(4);
+    expect(t?.comment).toBe('opener');
+    expect(await page.evaluate(() => window.dj.libraryCrates())).toEqual([
+      expect.objectContaining({ name: 'Warmup', count: 1 }),
+    ]);
+
+    // loading a track logs it into this session's history
+    await page.evaluate((id) => window.dj.libraryIncrementPlay(id), firstId);
+    const hist = await page.evaluate(() => window.dj.libraryHistory());
+    expect(hist[0]?.count).toBe(1);
+
+    // reload the window: the sidebar renders crates + history from the DB
+    await page.reload();
+    await page.waitForSelector('.library');
+    await expect(page.locator('.pl-item', { hasText: 'Warmup' })).toBeVisible();
+    await page.locator('.pl-item', { hasText: 'Warmup' }).click();
+    await expect.poll(() => page.locator('.library-table tbody tr').count()).toBe(1);
+    await page.screenshot({ path: 'test-results/library-crate.png' });
+  } finally {
+    await close();
+  }
+});

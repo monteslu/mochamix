@@ -27,6 +27,27 @@ export interface TrackRow {
   stemPath: string | null;
   /** Epoch ms when stems were generated; 0 = not generated. */
   stemsGeneratedAt: number;
+  comment: string | null;
+  /** SQLite datetime of the last play, or null. */
+  lastPlayed: string | null;
+}
+
+/** User-editable track metadata (TrackInfo editor, inline edits, ratings). */
+export interface TrackMetadataPatch {
+  artist?: string | null;
+  title?: string | null;
+  album?: string | null;
+  albumArtist?: string | null;
+  genre?: string | null;
+  composer?: string | null;
+  comment?: string | null;
+  year?: string | null;
+  trackNumber?: string | null;
+  /** 0..5 stars. */
+  rating?: number;
+  /** 0xRRGGBB or null. */
+  color?: number | null;
+  key?: string | null;
 }
 
 /** Fields settable when inserting/updating a track. */

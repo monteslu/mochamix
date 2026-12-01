@@ -2416,3 +2416,63 @@ input[type='range'].vfader::-webkit-slider-thumb {
 .web-banner-x:hover {
   color: var(--text);
 }
+
+/* ── library: crates/history counts, ratings, comments, row colors, tag editor ── */
+.pl-count {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--text-faint);
+}
+.library-table tbody tr[data-color] td:first-child {
+  box-shadow: inset 3px 0 0 var(--row-color);
+}
+.stars {
+  display: inline-flex;
+  gap: 1px;
+  cursor: pointer;
+  user-select: none;
+}
+.star {
+  color: color-mix(in srgb, var(--text-faint) 45%, transparent);
+  font-size: 12px;
+  line-height: 1;
+}
+.star.on {
+  color: #f5c542;
+}
+.library-table td.lib-comment {
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.library-table td.lib-comment.editing input,
+.track-info-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  padding: 3px 6px;
+  font: inherit;
+  font-size: 12px;
+}
+.track-info-input:focus,
+.library-table td.lib-comment.editing input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.track-info-row dd:has(.track-info-input) {
+  min-width: 0;
+}
+.track-info-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 18px 16px;
+}
+.track-info-footer .primary {
+  border-color: var(--accent);
+  color: var(--text);
+}
