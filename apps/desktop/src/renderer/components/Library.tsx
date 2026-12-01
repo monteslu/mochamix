@@ -379,7 +379,7 @@ export function Library(): React.JSX.Element {
       if (isWeb && !sessionStorage.getItem('stem-perf-warned')) {
         sessionStorage.setItem('stem-perf-warned', '1');
         const ok = window.confirm(
-          'Generating stems runs an AI model in your browser. It downloads a ~126 MB model the first time and uses a lot of GPU/CPU, so playback may stutter while it runs. Continue?',
+          'Generating stems runs an AI model in your browser. It downloads a ~126 MB model the first time and works your GPU hard while it runs (slower or older GPUs may stutter). Continue?',
         );
         if (!ok) return;
       }

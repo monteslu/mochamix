@@ -434,9 +434,13 @@ export class GpuSeparator {
 
         this.onProgress?.({ progress: (n + 1) / totalSegments, currentSegment: n + 1, totalSegments });
         // Gentle pacing: give the compositor (and a playing deck's UI) the GPU
-        // for about as long as this segment held it.
+        // for about as long as this segment held it. A chained model already
+        // drains + yields between its pieces, so its segment time includes those
+        // gaps; pay a smaller between-segment sleep there or gentle double-pays.
         if (this.gentle && n + 1 < totalSegments) {
-          await new Promise<void>((r) => setTimeout(r, Math.min(1500, Date.now() - segT0)));
+          const segMs = Date.now() - segT0;
+          const sleep = this.chain ? Math.min(500, segMs / 2) : Math.min(1500, segMs);
+          await new Promise<void>((r) => setTimeout(r, sleep));
         }
       }
 
