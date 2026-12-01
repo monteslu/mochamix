@@ -137,6 +137,7 @@ export function AudioSettings({
         </button>
 
         <InputsSection />
+        <RecordingFormatRow />
 
         <div className="audio-extra">
           <label className="prefs-row">
@@ -280,5 +281,35 @@ function InputMeter({ group }: { group: string }): React.JSX.Element {
     <span className="input-meter" title="input level">
       <span style={{ width: `${Math.round(v * 100)}%` }} />
     </span>
+  );
+}
+
+function RecordingFormatRow(): React.JSX.Element {
+  const { recording } = useDj();
+  const [fmt, setFmt] = useState(recording.format);
+  return (
+    <div className="audio-extra">
+      <label className="prefs-row slider-row">
+        <span>
+          Recording format
+          <small>The REC button saves the master mix in this format, with a .cue sheet of the tracks played.</small>
+        </span>
+        <select
+          value={fmt}
+          onChange={(e) => {
+            const f = e.target.value as typeof fmt;
+            recording.format = f;
+            setFmt(f);
+            void window.dj.settingsSet('recordingFormat', f);
+          }}
+        >
+          <option value="wav">WAV (lossless, large)</option>
+          <option value="flac">FLAC (lossless, compressed)</option>
+          <option value="mp3">MP3 320 kbps</option>
+          <option value="m4a">AAC 256 kbps (.m4a)</option>
+          <option value="ogg">Opus 192 kbps (.ogg)</option>
+        </select>
+      </label>
+    </div>
   );
 }

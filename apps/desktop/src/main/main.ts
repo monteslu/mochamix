@@ -619,20 +619,25 @@ ipcMain.handle('track:cover', (_e, path: string) => getLibrary().getCover(path))
 
 // IPC: save a recording (WAV ArrayBuffer) to disk. Defaults to a Recordings
 // folder with a timestamped name; offers a Save dialog.
-ipcMain.handle('recording:save', async (_e, wav: ArrayBuffer) => {
+ipcMain.handle('recording:save', async (_e, bytes: ArrayBuffer, ext = 'wav', cueSheet?: string) => {
+  const safeExt = /^(wav|flac|mp3|m4a|ogg)$/.test(ext) ? ext : 'wav';
   const recDir = join(app.getPath('music'), 'MochaMix Recordings');
   await mkdir(recDir, { recursive: true }).catch(() => {});
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const defaultPath = join(recDir, `mix-${stamp}.wav`);
+  const defaultPath = join(recDir, `mix-${stamp}.${safeExt}`);
   const result = await dialog.showSaveDialog({
     title: 'Save recording',
     defaultPath,
-    filters: [{ name: 'WAV audio', extensions: ['wav'] }],
+    filters: [{ name: `${safeExt.toUpperCase()} audio`, extensions: [safeExt] }],
   });
   if (result.canceled || !result.filePath) {
     return null;
   }
-  await writeFile(result.filePath, Buffer.from(wav));
+  await writeFile(result.filePath, Buffer.from(bytes));
+  if (cueSheet) {
+    const cuePath = result.filePath.replace(/\.[^./\\]+$/, '') + '.cue';
+    await writeFile(cuePath, cueSheet.replace('__FILE__', basename(result.filePath)), 'utf8');
+  }
   return result.filePath;
 });
 ipcMain.handle('library:readTrackById', async (_e, id: number, preferOriginal?: boolean) => {

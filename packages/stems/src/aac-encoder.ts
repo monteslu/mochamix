@@ -19,6 +19,7 @@ interface RawrPeer {
       bytes: Uint8Array,
       name: string,
     ) => Promise<{ left: ArrayBuffer; right: ArrayBuffer; frames: number; sampleRate: number }>;
+    transcode: (bytes: Uint8Array, format: string) => Promise<Uint8Array>;
   };
 }
 
@@ -105,6 +106,15 @@ export async function decodeFileToStereo44k(
   const bytes = fileBytes instanceof Uint8Array ? fileBytes : new Uint8Array(fileBytes);
   const r = await withSlot((peer) => peer.methods.decode(bytes, name));
   return { left: new Float32Array(r.left), right: new Float32Array(r.right), sampleRate: r.sampleRate };
+}
+
+export type RecordingFormat = 'flac' | 'mp3' | 'm4a' | 'ogg';
+
+/** Transcode a WAV recording to FLAC / MP3 320k / AAC 256k (.m4a) / Opus (.ogg). */
+export async function transcodeWav(wav: ArrayBuffer | Uint8Array, format: RecordingFormat): Promise<Uint8Array> {
+  const bytes = wav instanceof Uint8Array ? wav : new Uint8Array(wav);
+  const r = await withSlot((peer) => peer.methods.transcode(bytes, format));
+  return r instanceof Uint8Array ? r : new Uint8Array(r);
 }
 
 /** Tear down all encode workers. */

@@ -130,7 +130,10 @@ function buildRuntime(): {
   );
   const stemThumbnails = new StemThumbnailBackfill(engine);
   const controllers = new ControllerService(bus);
-  const recording = new RecordingService(engine);
+  const recording = new RecordingService(engine, bus, NUM_DECKS);
+  void window.dj?.settingsGet?.('recordingFormat').then((f) => {
+    if (f === 'flac' || f === 'mp3' || f === 'm4a' || f === 'ogg' || f === 'wav') recording.format = f;
+  });
   const outputEmitter = new OutputEmitter(engine, bus, NUM_DECKS);
   // BPM editing (Double/Halve/set/lock) → persists each edit to the library row.
   const bpmControl = new BpmControl({

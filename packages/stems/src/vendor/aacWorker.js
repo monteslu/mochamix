@@ -123,4 +123,42 @@ async function decode(fileBytes, name) {
   }
 }
 
-rawr({ transport: workerTransport(), methods: { encode, decode } });
+/** ffmpeg arguments per recording format (output extension → codec args). */
+const TRANSCODE_ARGS = {
+  flac: ['-c:a', 'flac', '-compression_level', '5'],
+  mp3: ['-c:a', 'libmp3lame', '-b:a', '320k'],
+  m4a: ['-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart'],
+  ogg: ['-c:a', 'libopus', '-b:a', '192k'],
+};
+
+/**
+ * Transcode WAV bytes to a recording format (flac / mp3 / m4a / ogg-opus).
+ * @param {Uint8Array|ArrayBuffer} wav
+ * @param {'flac'|'mp3'|'m4a'|'ogg'} format
+ * @returns {Promise<Uint8Array>}
+ */
+async function transcode(wav, format) {
+  const args = TRANSCODE_ARGS[format];
+  if (!args) throw new Error(`unsupported format ${format}`);
+  const core = await getCore();
+  const bytes = wav instanceof Uint8Array ? wav : new Uint8Array(wav);
+  const inName = `rec_${Math.floor(performance.now())}_${bytes.length}.wav`;
+  const outName = inName.replace(/\.wav$/, `.${format}`);
+  core.FS.writeFile(inName, bytes);
+  try {
+    const rc = core.exec('-i', inName, ...args, outName);
+    if (rc !== 0 && rc !== undefined) throw new Error(`ffmpeg-core exited ${rc} (no ${format} encoder in this build?)`);
+    const out = core.FS.readFile(outName);
+    return out instanceof Uint8Array ? out.slice() : new Uint8Array(out);
+  } finally {
+    for (const n of [inName, outName]) {
+      try {
+        core.FS.unlink(n);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
+rawr({ transport: workerTransport(), methods: { encode, decode, transcode } });

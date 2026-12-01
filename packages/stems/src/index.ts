@@ -23,6 +23,8 @@ import {
   aacPoolSize,
   FFMPEG_AAC_ENCODER_DELAY,
   disposeAacEncoder,
+  transcodeWav,
+  type RecordingFormat,
 } from './aac-encoder.js';
 
 export {
@@ -33,8 +35,9 @@ export {
   decodeFileToStereo44k,
   configureAacEncoder,
   disposeAacEncoder,
+  transcodeWav,
 };
-export type { SeparatedStems, StemName };
+export type { SeparatedStems, StemName, RecordingFormat };
 
 /** Minimal concurrency limiter (p-limit shape) for the parallel encode stage. */
 function makeLimiter(max: number) {

@@ -92,7 +92,7 @@ const api: DjApi = {
   libraryUpdateTrack: (id, patch) => electron.ipcRenderer.invoke('library:updateTrack', id, patch),
   libraryIncrementPlay: (id) => electron.ipcRenderer.invoke('library:incrementPlay', id),
   saveStems: (id, data) => electron.ipcRenderer.invoke('stems:save', id, data),
-  saveRecording: (wav) => electron.ipcRenderer.invoke('recording:save', wav),
+  saveRecording: (bytes, ext, cue) => electron.ipcRenderer.invoke('recording:save', bytes, ext, cue),
   trackCover: (path) => electron.ipcRenderer.invoke('track:cover', path),
 };
 

@@ -221,7 +221,9 @@ export interface DjApi {
   saveStems: (id: number, data: ArrayBuffer) => Promise<string | null>;
 
   /** Save a recording (WAV bytes) to disk; returns the path or null if canceled. */
-  saveRecording: (wav: ArrayBuffer) => Promise<string | null>;
+  /** Save a recording (encoded bytes, extension e.g. 'flac'), plus an optional .cue
+   *  sheet written next to it (its FILE line is filled in with the saved name). */
+  saveRecording: (bytes: ArrayBuffer, ext?: string, cueSheet?: string) => Promise<string | null>;
 
   /** Read embedded cover art for a file path; returns bytes + mime, or null. */
   trackCover: (path: string) => Promise<{ data: ArrayBuffer; mime: string } | null>;

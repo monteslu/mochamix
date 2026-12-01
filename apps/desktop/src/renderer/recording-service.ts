@@ -7,12 +7,56 @@
 
 import { Recorder, type RecordingResult } from '@dj/codec';
 import type { Engine } from '@dj/audio-engine';
+import { deck as deckGroup, DeckKeys, type ControlBus } from '@dj/control-bus';
+import { transcodeWav, type RecordingFormat } from '@dj/stems';
+import { getDeckTrack } from './deck-state.js';
+import { buildCueSheet, type MixTrack } from './cue-sheet.js';
+
+export type RecordingFileFormat = 'wav' | RecordingFormat;
+const CUE_FILE_TYPE: Record<RecordingFileFormat, string> = { wav: 'WAVE', flac: 'WAVE', mp3: 'MP3', m4a: 'MP4', ogg: 'OGG' };
 
 export class RecordingService {
   private recorder: Recorder | null = null;
   private recording = false;
+  private startedAt = 0;
+  private tracklist: MixTrack[] = [];
+  private offs: Array<() => void> = [];
+  /** Output format for saved recordings (Preferences > Sound Hardware). */
+  format: RecordingFileFormat = 'wav';
 
-  constructor(private readonly engine: Engine) {}
+  constructor(
+    private readonly engine: Engine,
+    private readonly bus?: ControlBus,
+    private readonly numDecks = 2,
+  ) {}
+
+  /** Tracks that started playing during this recording (for the cue sheet). */
+  tracks(): MixTrack[] {
+    return [...this.tracklist];
+  }
+
+  private logTrack(d: number): void {
+    const t = getDeckTrack(d);
+    if (!t.title) return;
+    this.tracklist.push({ title: t.title, artist: t.artist ?? '', startSec: (performance.now() - this.startedAt) / 1000 });
+  }
+
+  private watchDecks(): void {
+    const bus = this.bus;
+    if (!bus) return;
+    for (let d = 0; d < this.numDecks; d++) {
+      const g = deckGroup(d + 1);
+      if (bus.get(g, DeckKeys.play) > 0.5) this.logTrack(d); // already playing at REC
+      let was = bus.get(g, DeckKeys.play) > 0.5;
+      this.offs.push(
+        bus.connect(g, DeckKeys.play, (v) => {
+          const on = v > 0.5;
+          if (on && !was) this.logTrack(d);
+          was = on;
+        }),
+      );
+    }
+  }
 
   isRecording(): boolean {
     return this.recording;
@@ -38,6 +82,9 @@ export class RecordingService {
     }
     this.recorder.start();
     this.recording = true;
+    this.startedAt = performance.now();
+    this.tracklist = [];
+    this.watchDecks();
   }
 
   /** Stop recording and return the WAV result. */
@@ -47,17 +94,40 @@ export class RecordingService {
     }
     const result = this.recorder.stop();
     this.recording = false;
+    for (const off of this.offs) off();
+    this.offs = [];
     return result;
   }
 
   /** Stop + save to disk via IPC. Returns the saved path (or null if canceled). */
   async stopAndSave(): Promise<string | null> {
     const result = this.stop();
-    const path = await window.dj.saveRecording(result.wav);
-    return path;
+    let bytes: ArrayBuffer = result.wav;
+    let ext: RecordingFileFormat = this.format;
+    if (ext !== 'wav') {
+      try {
+        const enc = await transcodeWav(result.wav, ext);
+        bytes = enc.buffer.slice(enc.byteOffset, enc.byteOffset + enc.byteLength) as ArrayBuffer;
+      } catch (e) {
+        // never lose a mix to an encoder problem: save the WAV instead
+        console.warn(`[recording] ${ext} encode failed, saving WAV:`, e);
+        ext = 'wav';
+      }
+    }
+    const cue = this.tracklist.length
+      ? buildCueSheet({
+          title: `MochaMix ${new Date().toLocaleString()}`,
+          performer: 'MochaMix',
+          fileType: CUE_FILE_TYPE[ext],
+          tracks: this.tracklist,
+        })
+      : undefined;
+    return window.dj.saveRecording(bytes, ext, cue);
   }
 
   dispose(): void {
+    for (const off of this.offs) off();
+    this.offs = [];
     this.recorder?.dispose();
     this.recorder = null;
     this.recording = false;
