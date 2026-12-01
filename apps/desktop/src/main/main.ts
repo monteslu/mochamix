@@ -16,6 +16,7 @@
  */
 
 import { app, BrowserWindow, ipcMain, dialog, protocol, net } from 'electron';
+import { startMcpServer } from './mcp-server.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readFile, writeFile, mkdir, access, readdir, rm } from 'node:fs/promises';
 import { existsSync, cpSync, renameSync, writeFileSync, statSync } from 'node:fs';
@@ -699,7 +700,17 @@ app.whenReady().then(() => {
   // (WebGPU switches are set at module load above — too late if done here.)
   protocol.handle(SCHEME, handleAppProtocol);
 
-  createWindow();
+  const mainWin = createWindow();
+
+  // MCP server (agents can DJ: load, sync, mix, record). Localhost only.
+  void startMcpServer({
+    window: () => (mainWin.isDestroyed() ? null : mainWin),
+    query: (search) => getLibrary().query(search ? { search } : {}),
+    recordingsDir: () => join(app.getPath('music'), 'MochaMix Recordings'),
+    scan: (dir) => getLibrary().scanDirectory(dir, () => {}),
+  })
+    .then(({ url }) => console.log(`[mcp] MochaMix MCP at ${url}`))
+    .catch((e: Error) => console.warn(`[mcp] not started: ${e.message}`));
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

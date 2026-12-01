@@ -1,0 +1,367 @@
+/**
+ * MochaMix MCP server: lets an agent (Claude, or Cheerion's agent loop) DJ with the real
+ * engine: search the library, load decks, sync, play, ride the crossfader and EQs, perform a
+ * phrase-aligned transition, and record the master to a WAV it can measure.
+ *
+ * It drives the renderer through the runtime the app already exposes for its e2e tests
+ * (globalThis.__dj: control bus, engine, the real loadToDeck pipeline, recording), so no
+ * renderer code is involved. Localhost only, streamable HTTP at /mcp (stateless).
+ */
+
+import { createServer, type Server } from 'node:http';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { BrowserWindow } from 'electron';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { z } from 'zod';
+import type { TrackRow } from '@dj/db';
+
+export interface McpDeps {
+  window(): BrowserWindow | null;
+  query(search?: string): TrackRow[];
+  recordingsDir(): string;
+  /** Add a folder to the library (scan); its tracks are analyzed in the background. */
+  scan(dir: string): Promise<unknown>;
+}
+
+/** Page-side helpers, installed once per page load (idempotent). */
+const HELPERS = `
+(() => {
+  if (window.__mcp) return true;
+  const dj = window.__dj;
+  if (!dj) return false;
+  const g = (n) => '[Channel' + n + ']';
+  const get = (grp, k) => dj.bus.get(grp, k);
+  const set = (grp, k, v) => dj.bus.set(grp, k, v);
+  window.__mcp = {
+    deckState(n) {
+      return {
+        loaded: get(g(n), 'track_loaded') > 0.5,
+        playing: get(g(n), 'play') > 0.5,
+        position: +get(g(n), 'playposition').toFixed(4),
+        duration: +get(g(n), 'duration').toFixed(2),
+        bpm: +get(g(n), 'bpm').toFixed(2),
+        fileBpm: +get(g(n), 'file_bpm').toFixed(2),
+        rate: +get(g(n), 'rate').toFixed(4),
+        volume: +get(g(n), 'volume').toFixed(3),
+        keylock: get(g(n), 'keylock') > 0.5,
+        sync: get(g(n), 'sync_enabled') > 0.5,
+        eq: { low: +get(g(n), 'filterLow').toFixed(2), mid: +get(g(n), 'filterMid').toFixed(2), high: +get(g(n), 'filterHigh').toFixed(2) },
+      };
+    },
+    state() {
+      return { decks: [1, 2].map((n) => this.deckState(n)), crossfader: +get('[Master]', 'crossfader').toFixed(3), recording: dj.recording.isRecording() };
+    },
+    async load(n, trackId, path) {
+      await dj.engine.start();
+      const f = trackId != null ? await window.dj.readTrackById(trackId) : await window.dj.readTrack(path);
+      if (!f) throw new Error('track not found');
+      await dj.loadToDeck(n - 1, f);
+      return this.deckState(n);
+    },
+    set(n, k, v) { set(n === 0 ? '[Master]' : g(n), k, v); return v; },
+    /** Set hotcues from seconds (e.g. Cheerion's kgrd cues): seek, hotcue_N_set, restore. */
+    async setCues(n, cues) {
+      const dur = get(g(n), 'duration');
+      if (!(dur > 0)) throw new Error('deck ' + n + ' has no track loaded');
+      const was = get(g(n), 'playposition');
+      const done = [];
+      for (const c of cues) {
+        if (!(c.n >= 1 && c.n <= 36) || !(c.seconds >= 0 && c.seconds < dur)) continue;
+        set(g(n), 'playposition', c.seconds / dur);
+        await new Promise((r) => setTimeout(r, 40));
+        set(g(n), 'hotcue_' + c.n + '_clear', 1); set(g(n), 'hotcue_' + c.n + '_clear', 0);
+        set(g(n), 'hotcue_' + c.n + '_set', 1); set(g(n), 'hotcue_' + c.n + '_set', 0);
+        done.push({ n: c.n, seconds: c.seconds, label: c.label ?? null, set: get(g(n), 'hotcue_' + c.n + '_enabled') > 0.5 });
+      }
+      set(g(n), 'playposition', was);
+      return { deck: n, cues: done };
+    },
+    jumpCue(n, k) {
+      if (!(get(g(n), 'hotcue_' + k + '_enabled') > 0.5)) throw new Error('hotcue ' + k + ' is not set on deck ' + n);
+      set(g(n), 'hotcue_' + k + '_activate', 1); set(g(n), 'hotcue_' + k + '_activate', 0);
+      return this.deckState(n);
+    },
+    pulse(n, k) { set(g(n), k, 1); setTimeout(() => set(g(n), k, 0), 50); },
+    /** Animate a control linearly over ms (crossfader / EQ / volume moves). */
+    ramp(grp, k, from, to, ms) {
+      const t0 = performance.now();
+      return new Promise((res) => {
+        const step = () => {
+          const x = Math.min(1, (performance.now() - t0) / ms);
+          set(grp, k, from + (to - from) * x);
+          if (x < 1) setTimeout(step, 20); else res(to);
+        };
+        step();
+      });
+    },
+    /**
+     * Phrase-aligned blend from deck a into deck b over 'bars' bars: sync b to a, start b on
+     * a's next bar line, ride the crossfader, swap the bass at the midpoint (the classic
+     * house move), then stop a.
+     */
+    async transition(a, b, bars, record, smart, cue) {
+      // Smart Fader (the crossfader blends tempo A -> B) owns the decks' rates while it is
+      // on; a classic transition turns it off for the blend and restores it after.
+      const smartWas = get('[Master]', 'smart_fader_enabled');
+      set('[Master]', 'smart_fader_enabled', smart ? 1 : 0);
+      const bpm = get(g(a), 'bpm') || get(g(a), 'file_bpm') || 124;
+      const barMs = (60000 / bpm) * 4;
+      // A leads, B follows: explicit leader, and a real 0->1 edge on B's sync (the state is
+      // persisted, so "set 1" alone may not be an edge and would not engage sync).
+      set(g(a), 'sync_leader', 1);
+      set(g(b), 'sync_leader', 0);
+      set(g(b), 'sync_enabled', 0);
+      await new Promise((r) => setTimeout(r, 30));
+      set(g(b), 'sync_enabled', 1);
+      this.pulse(b, 'beatsync');
+      set(g(b), 'quantize', 1);
+      set('[Master]', 'crossfader', a === 1 ? -1 : 1);
+      if (record && !dj.recording.isRecording()) await dj.recording.start();
+      set(g(b), 'filterLow', 0);
+      // start the incoming track at a hotcue (Cheerion writes 'mix in' as cue 1)
+      if (cue) { try { this.jumpCue(b, cue); } catch (e) { /* not set: start where it is */ } }
+      set(g(b), 'play', 1);
+      const total = bars * barMs;
+      const xf = this.ramp('[Master]', 'crossfader', a === 1 ? -1 : 1, a === 1 ? 1 : -1, total);
+      await new Promise((r) => setTimeout(r, total / 2 - barMs / 2));
+      await Promise.all([this.ramp(g(a), 'filterLow', 1, 0, barMs), this.ramp(g(b), 'filterLow', 0, 1, barMs)]);
+      await xf;
+      set(g(a), 'play', 0);
+      set(g(a), 'filterLow', 1);
+      set(g(a), 'sync_leader', 0);
+      set('[Master]', 'smart_fader_enabled', smartWas);
+      return { ...this.state(), smartFader: !!smart };
+    },
+    async recordStart() { await dj.engine.start(); await dj.recording.start(); return true; },
+    recordStop() {
+      const r = dj.recording.stop();
+      const u8 = new Uint8Array(r.wav);
+      let s = '';
+      for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+      return { b64: btoa(s), seconds: r.durationSec ?? null };
+    },
+  };
+  return true;
+})()`;
+
+async function page<T>(deps: McpDeps, expr: string): Promise<T> {
+  const win = deps.window();
+  if (!win || win.isDestroyed()) throw new Error('the MochaMix window is not open');
+  const ok = await win.webContents.executeJavaScript(HELPERS);
+  if (!ok) throw new Error('the DJ runtime is not ready yet');
+  return (await win.webContents.executeJavaScript(expr, true)) as T;
+}
+
+const text = (v: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(v, null, 1) }] });
+async function safe(fn: () => Promise<unknown>) {
+  try {
+    return text(await fn());
+  } catch (e) {
+    return { ...text({ error: (e as Error).message }), isError: true };
+  }
+}
+
+function build(deps: McpDeps): McpServer {
+  const mcp = new McpServer(
+    { name: 'mochamix', version: '0.1.0' },
+    { instructions: 'MochaMix is a two-deck DJ app. Decks are 1 and 2. Typical loop: library search -> deck load -> deck play -> mix transition {from, to, bars, record:true} -> record stop (a WAV you can measure).' },
+  );
+  mcp.registerTool('status', { description: 'Decks (loaded, playing, position, bpm, rate, volume, keylock, sync, eq), crossfader, recording.', inputSchema: {} }, async () =>
+    safe(() => page(deps, 'window.__mcp.state()')),
+  );
+  mcp.registerTool(
+    'library',
+    { description: 'ops: search {text?, limit?} (id, artist, title, bpm, key, duration, plays, rating, path) | addFolder {path} (scan a folder into the library and analyze it: BPM/key/beatgrid, needed for sync)', inputSchema: { op: z.enum(['search', 'addFolder']), text: z.string().optional(), limit: z.number().optional(), path: z.string().optional() } },
+    async (a) =>
+      safe(async () =>
+        a.op === 'addFolder'
+          ? (async () => {
+              const summary = await deps.scan(a.path ?? '');
+              await page(deps, 'window.__dj.analysisQueue.enqueueUnanalyzed().then(() => true)');
+              return { scanned: summary, note: 'analysis runs in the background; search shows bpm once done' };
+            })()
+          : deps
+          .query(a.text)
+          .slice(0, a.limit ?? 25)
+          .map((t) => ({ id: t.id, artist: t.artist, title: t.title, bpm: +t.bpm.toFixed(2), key: t.key, duration: t.duration, rating: t.rating, path: t.location, plays: t.timesPlayed })),
+      ),
+  );
+  mcp.registerTool(
+    'deck',
+    {
+      description: 'ops (deck 1|2): load {trackId|path} | cues {cues:[{n 1-36, seconds, label?}]} (set hotcues, e.g. Cheerion's kgrd cues) | cue {cue} (jump to hotcue) | play | pause | start (jump to the start) | seek {position 0..1} | sync (match tempo+phase to the other deck) | syncLock {on} | rate {value -1..1} | volume {value 0..1} | keylock {on} | eq {low?, mid?, high?} (Mixxx scale: 1 = unity, 0 = kill, up to 4)',
+      inputSchema: {
+        op: z.enum(['load', 'play', 'pause', 'start', 'seek', 'sync', 'syncLock', 'rate', 'volume', 'keylock', 'eq', 'cues', 'cue']),
+        cues: z.array(z.object({ n: z.number(), seconds: z.number(), label: z.string().optional() })).optional(),
+        cue: z.number().optional(),
+        deck: z.number().int().min(1).max(2),
+        trackId: z.number().optional(),
+        path: z.string().optional(),
+        position: z.number().optional(),
+        value: z.number().optional(),
+        on: z.boolean().optional(),
+        low: z.number().optional(),
+        mid: z.number().optional(),
+        high: z.number().optional(),
+      },
+    },
+    async (a) =>
+      safe(async () => {
+        const n = a.deck;
+        const js = (s: string) => page(deps, s);
+        switch (a.op) {
+          case 'load': {
+            // a path that is in the library loads by id, so its analysis (bpm, beatgrid) comes along
+            const id = a.trackId ?? (a.path ? deps.query().find((t) => t.location === a.path)?.id : undefined);
+            return js(`window.__mcp.load(${n}, ${id ?? 'null'}, ${JSON.stringify(id ? null : (a.path ?? null))})`);
+          }
+          case 'play':
+            return js(`window.__mcp.set(${n}, 'play', 1) && window.__mcp.deckState(${n})`);
+          case 'pause':
+            return js(`(window.__mcp.set(${n}, 'play', 0), window.__mcp.deckState(${n}))`);
+          case 'start':
+            return js(`(window.__mcp.set(${n}, 'playposition', 0), window.__mcp.deckState(${n}))`);
+          case 'seek':
+            return js(`(window.__mcp.set(${n}, 'playposition', ${Number(a.position ?? 0)}), window.__mcp.deckState(${n}))`);
+          case 'sync':
+            return js(`(window.__mcp.set(${n}, 'sync_leader', 0), window.__mcp.pulse(${n}, 'beatsync'), window.__mcp.deckState(${n}))`);
+          case 'syncLock':
+            return js(`(window.__mcp.set(${n}, 'sync_leader', 0), window.__mcp.set(${n}, 'sync_enabled', 0), window.__mcp.set(${n}, 'sync_enabled', ${a.on === false ? 0 : 1}), window.__mcp.deckState(${n}))`);
+          case 'rate':
+            return js(`(window.__mcp.set(${n}, 'rate', ${Number(a.value ?? 0)}), window.__mcp.deckState(${n}))`);
+          case 'volume':
+            return js(`(window.__mcp.set(${n}, 'volume', ${Number(a.value ?? 1)}), window.__mcp.deckState(${n}))`);
+          case 'keylock':
+            return js(`(window.__mcp.set(${n}, 'keylock', ${a.on === false ? 0 : 1}), window.__mcp.deckState(${n}))`);
+          case 'cues':
+            return js(`window.__mcp.setCues(${n}, ${JSON.stringify(a.cues ?? [])})`);
+          case 'cue':
+            return js(`window.__mcp.jumpCue(${n}, ${Number(a.cue ?? 1)})`);
+          case 'eq': {
+            const parts = (['low', 'mid', 'high'] as const).filter((k) => typeof a[k] === 'number').map((k) => `window.__mcp.set(${n}, 'filter${k[0]!.toUpperCase()}${k.slice(1)}', ${Number(a[k])})`);
+            return js(`(${parts.join(', ') || '0'}, window.__mcp.deckState(${n}))`);
+          }
+        }
+      }),
+  );
+  mcp.registerTool(
+    'mix',
+    {
+      description: 'ops: crossfader {value -1 (deck 1) .. 1 (deck 2)} | fade {to, seconds} | transition {from, to, bars?, record?} (phrase-aligned blend: sync, start on the bar, ride the crossfader, swap the bass at the midpoint, stop the old deck; record:true records it; smartFader:true lets MochaMix\'s Smart Fader blend the tempo A->B instead of a classic synced blend; cue:N starts the incoming deck at hotcue N) | set {tracks:[{trackId|path, cue?, cues?}], bars?, playBars?, record?} (quick-mix a planned set: each track starts at its mix-in cue, plays playBars bars, then blends into the next; record:true saves the whole set)',
+      inputSchema: {
+        op: z.enum(['crossfader', 'fade', 'transition', 'set']),
+        value: z.number().optional(),
+        to: z.number().optional(),
+        seconds: z.number().optional(),
+        from: z.number().optional(),
+        bars: z.number().optional(),
+        record: z.boolean().optional(),
+        smartFader: z.boolean().optional(),
+        cue: z.number().optional(),
+        playBars: z.number().optional(),
+        tracks: z.array(z.object({ trackId: z.number().optional(), path: z.string().optional(), cue: z.number().optional(), cues: z.array(z.object({ n: z.number(), seconds: z.number(), label: z.string().optional() })).optional() })).optional(),
+      },
+    },
+    async (a) =>
+      safe(async () => {
+        if (a.op === 'crossfader') return page(deps, `(window.__mcp.set(0, 'crossfader', ${Number(a.value ?? 0)}), window.__mcp.state())`);
+        if (a.op === 'fade') return page(deps, `window.__mcp.ramp('[Master]', 'crossfader', window.__dj.bus.get('[Master]', 'crossfader'), ${Number(a.to ?? 0)}, ${Number(a.seconds ?? 8) * 1000}).then(() => window.__mcp.state())`);
+        const from = a.from ?? 1;
+        const to = (a.to as number | undefined) ?? (from === 1 ? 2 : 1);
+        if (a.op === 'set') {
+          // Quick-mix a planned set: each track starts at its mix-in cue, plays playBars, then
+          // blends into the next on the other deck. Returns each transition's state.
+          const list = a.tracks ?? [];
+          if (list.length < 2) throw new Error('set needs at least 2 tracks');
+          const idOf = (t: { trackId?: number; path?: string }) => t.trackId ?? (t.path ? deps.query().find((x) => x.location === t.path)?.id : undefined);
+          const loadInto = async (deck: number, t: { trackId?: number; path?: string; cues?: unknown[] }) => {
+            const id = idOf(t);
+            await page(deps, `window.__mcp.load(${deck}, ${id ?? 'null'}, ${JSON.stringify(id ? null : (t.path ?? null))})`);
+            if (t.cues?.length) await page(deps, `window.__mcp.setCues(${deck}, ${JSON.stringify(t.cues)})`);
+          };
+          const bars = Number(a.bars ?? 16);
+          const playBars = Number(a.playBars ?? 32);
+          const log: unknown[] = [];
+          if (a.record) await page(deps, 'window.__mcp.recordStart()');
+          await loadInto(1, list[0]!);
+          await page(deps, `(window.__mcp.set(0, 'crossfader', -1), (() => { try { window.__mcp.jumpCue(1, ${Number(list[0]!.cue ?? 1)}) } catch {} })(), window.__mcp.set(1, 'play', 1))`);
+          let deck = 1;
+          for (let i = 1; i < list.length; i++) {
+            const other = deck === 1 ? 2 : 1;
+            await loadInto(other, list[i]!);
+            const bpm = await page<number>(deps, `window.__dj.bus.get('[Channel${deck}]', 'bpm') || 124`);
+            await new Promise((r) => setTimeout(r, (playBars * 4 * 60000) / bpm));
+            log.push(await page(deps, `window.__mcp.transition(${deck}, ${other}, ${bars}, false, false, ${Number(list[i]!.cue ?? 1)})`));
+            deck = other;
+          }
+          const bpm = await page<number>(deps, `window.__dj.bus.get('[Channel${deck}]', 'bpm') || 124`);
+          await new Promise((r) => setTimeout(r, (Math.min(playBars, 16) * 4 * 60000) / bpm));
+          await page(deps, `window.__mcp.set(${deck}, 'play', 0)`);
+          let recording: string | null = null;
+          if (a.record) {
+            const r = await page<{ b64: string }>(deps, 'window.__mcp.recordStop()');
+            const dir = deps.recordingsDir();
+            const { mkdirSync, writeFileSync } = await import('node:fs');
+            mkdirSync(dir, { recursive: true });
+            recording = join(dir, `mcp-set-${new Date().toISOString().replace(/[:.]/g, '-')}.wav`);
+            writeFileSync(recording, Buffer.from(r.b64, 'base64'));
+          }
+          return { transitions: log.length, recording, log };
+        }
+        return page(deps, `window.__mcp.transition(${from}, ${to}, ${Number(a.bars ?? 16)}, ${a.record ? 'true' : 'false'}, ${a.smartFader ? 'true' : 'false'}, ${Number(a.cue ?? 0)})`);
+      }),
+  );
+  mcp.registerTool(
+    'record',
+    { description: 'ops: start (record the master) | stop (saves a WAV in MochaMix Recordings and returns its path)', inputSchema: { op: z.enum(['start', 'stop']) } },
+    async (a) =>
+      safe(async () => {
+        if (a.op === 'start') return { recording: await page(deps, 'window.__mcp.recordStart()') };
+        const r = await page<{ b64: string; seconds: number | null }>(deps, 'window.__mcp.recordStop()');
+        const dir = deps.recordingsDir();
+        await mkdir(dir, { recursive: true });
+        const file = join(dir, `mcp-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.wav`);
+        await writeFile(file, Buffer.from(r.b64, 'base64'));
+        return { file, seconds: r.seconds };
+      }),
+  );
+  return mcp;
+}
+
+/** Start at http://127.0.0.1:<port>/mcp (default 47820, MOCHAMIX_MCP_PORT). */
+export function startMcpServer(deps: McpDeps, port = Number(process.env.MOCHAMIX_MCP_PORT ?? 47820)): Promise<{ server: Server; url: string }> {
+  const server = createServer(async (req, res) => {
+    if (!req.url?.startsWith('/mcp') || req.method !== 'POST') {
+      res.writeHead(req.url?.startsWith('/mcp') ? 405 : 404).end();
+      return;
+    }
+    const origin = req.headers.origin;
+    if (origin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+      res.writeHead(403).end('forbidden origin');
+      return;
+    }
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    let body: unknown;
+    try {
+      body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    } catch {
+      res.writeHead(400).end('bad json');
+      return;
+    }
+    const mcp = build(deps);
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    res.on('close', () => {
+      void transport.close();
+      void mcp.close();
+    });
+    await mcp.connect(transport);
+    await transport.handleRequest(req, res, body);
+  });
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', () => resolve({ server, url: `http://127.0.0.1:${port}/mcp` }));
+  });
+}
