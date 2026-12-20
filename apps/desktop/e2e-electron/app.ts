@@ -58,7 +58,7 @@ export function makeMusicFolder(profile: string, n = 3): string {
 export interface Launched {
   page: Page;
   profile: string;
-  mcp: (name: string, args: Record<string, unknown>) => Promise<{ result?: { content?: Array<{ text?: string }> }; error?: unknown }>;
+  mcp: (name: string, args: Record<string, unknown>) => Promise<{ result?: { isError?: boolean; content?: Array<{ text?: string }> }; error?: unknown }>;
   close: () => Promise<void>;
 }
 
@@ -81,7 +81,7 @@ export async function launchApp(profile?: string, extraArgs: string[] = [], extr
   mkdirSync(base, { recursive: true });
   const dir = profile ?? mkdtempSync(join(base, 'profile-'));
   // Fresh ports per launch, so a still-exiting previous instance can never collide.
-  const CDP_PORT = 41000 + Math.floor(Math.random() * 4000);
+  const CDP_PORT = 21000 + Math.floor(Math.random() * 4000);
   const MCP_PORT = CDP_PORT + 5000;
   const proc: ChildProcess = spawn(
     ELECTRON,
@@ -105,15 +105,30 @@ export async function launchApp(profile?: string, extraArgs: string[] = [], extr
   proc.stderr?.on('data', (d) => log.push(String(d)));
 
   let browser: Browser;
+  let page: Page;
   try {
-    browser = await waitFor(() => chromium.connectOverCDP(`http://127.0.0.1:${CDP_PORT}`), 60_000);
+    // Attaching during Electron's initial navigation can stall the CDP
+    // handshake for 30 seconds. Wait for the actual app target first.
+    const endpoint = `http://127.0.0.1:${CDP_PORT}`;
+    browser = await waitFor(async () => {
+      const res = await fetch(endpoint + '/json/list', { signal: AbortSignal.timeout(2000) });
+      const targets = await res.json() as Array<{ type: string; url: string }>;
+      if (!targets.some(t => t.type === 'page' && t.url.startsWith('app:'))) return undefined;
+      return chromium.connectOverCDP(endpoint, { timeout: 5000 });
+    }, 60_000);
+    page = await waitFor(async () => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().startsWith('app:')), 60_000);
+    await page.setViewportSize({ width: 1600, height: 1000 }).catch(() => {});
+    await page.waitForSelector('.app', { timeout: 30_000 });
+    // The renderer may mount before the local server has finished binding.
+    if (extraEnv.MOCHAMIX_MCP_PORT === undefined) {
+      const settings = await page.evaluate(() => window.dj.mcpSettings!());
+      if (!settings.enabled || settings.port !== MCP_PORT)
+        throw new Error(settings.error || 'MCP did not bind to the isolated test port');
+    }
   } catch (e) {
     proc.kill();
     throw new Error(`app did not start: ${String(e)}\n${log.join('').slice(-2000)}`);
   }
-  const page = await waitFor(async () => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().startsWith('app:')), 60_000);
-  await page.setViewportSize({ width: 1600, height: 1000 }).catch(() => {});
-  await page.waitForSelector('.app', { timeout: 30_000 });
 
   let id = 0;
   const mcp: Launched['mcp'] = async (name, args) => {
@@ -130,7 +145,7 @@ export async function launchApp(profile?: string, extraArgs: string[] = [], extr
     await browser.close().catch(() => {});
     // Wait for the app to really exit (it holds the CDP + MCP ports) before the next
     // launch; escalate to SIGKILL if it lingers.
-    const exited = new Promise<void>((r) => (proc.exitCode !== null ? r() : proc.once('exit', () => r())));
+    const exited = new Promise<void>((r) => (proc.exitCode !== null || proc.signalCode !== null ? r() : proc.once('exit', () => r())));
     proc.kill('SIGTERM');
     const t = setTimeout(() => proc.kill('SIGKILL'), 5000);
     await exited;

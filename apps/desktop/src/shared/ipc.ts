@@ -242,7 +242,7 @@ export interface DjApi {
   drivesList: () => Promise<DjDrive[]>;
   onDrivesChanged: (cb: (drives: DjDrive[]) => void) => () => void;
   /** Import a drive's library (tracks stay on the drive) with cues, grids, playlists. */
-  driveImport: (root: string, sampleRate: number) => Promise<{ tracks: number; cues: number; playlists: number }>;
+  driveImport: (root: string, sampleRate: number) => Promise<{ tracks: number; cues: number; playlists: number } | null>;
   /** Import supported libraries and playlists. Desktop also reads Engine DJ and Mixxx SQLite files. */
   libraryImportFile: (sampleRate: number) => Promise<{ tracks: number; cues: number; playlists: number } | null>;
   /** Export the library (or one playlist/crate) as rekordbox XML / Traktor NML / M3U / CSV. */

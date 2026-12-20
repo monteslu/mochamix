@@ -772,7 +772,7 @@ ipcMain.handle('drives:import', async (_e, root: string, sampleRate: number) => 
   const drive = driveWatcher.drives.find((d) => d.root === root);
   if (!drive) throw new Error(`no DJ drive mounted at ${root}`);
   const lib = await readDriveLibrary(drive);
-  if(!await reviewTransfer(lib,sampleRate||48000))return {tracks:0,cues:0,playlists:0}
+  if (!(await reviewTransfer(lib, sampleRate || 48000))) return null;
   return importInterop(getLibrary().db, lib, sampleRate || 48000, drive.name);
 });
 ipcMain.handle('library:updateTrack', (_e, id: number, patch: TrackMetadataPatch) =>

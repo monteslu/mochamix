@@ -1249,6 +1249,10 @@ export function Library(): React.JSX.Element {
                           d.root,
                           bus.get(MASTER, MasterKeys.sampleRate),
                         );
+                        if (!r) {
+                          setDriveStatus((s) => ({ ...s, [d.root]: 'Import cancelled' }));
+                          return;
+                        }
                         setDriveStatus((s) => ({
                           ...s,
                           [d.root]: `${r.tracks} tracks, ${r.cues} cues, ${r.playlists} lists`,
