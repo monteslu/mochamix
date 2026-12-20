@@ -112,7 +112,7 @@ export function startConsoleResize(app: HTMLElement, capture?: (id: number) => v
   let lastH = 0;
   const move = (ev: PointerEvent) => {
     const rect = app.getBoundingClientRect();
-    const top = app.querySelector('.waveform-band')?.getBoundingClientRect().bottom ?? rect.top;
+    const top = app.querySelector('.console')?.getBoundingClientRect().top ?? rect.top;
     lastH = Math.max(140, Math.min(rect.bottom - 120, ev.clientY) - top);
     app.style.setProperty('--console-h', `${lastH}px`);
   };

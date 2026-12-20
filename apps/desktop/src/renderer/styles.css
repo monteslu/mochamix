@@ -203,12 +203,13 @@ body,
    drop this so far that the deck container hits its 320px reflow, that stacks the platter
    on its own row and makes the decks too tall.) */
 #root {
-  min-width: 1040px;
-  min-height: 640px;
   overflow: auto;
 }
 
 .app {
+  /* The viewport scrolls around the console on narrow screens. */
+  min-width: 1040px;
+  min-height: 640px;
   /* Console sizes to its CONTENT (decks show every control, never clipped), and
      the library takes ALL remaining space. The Splitter drag can still override
      --console-h. Previously this was an `fr` share that fought the deck's natural
@@ -354,6 +355,10 @@ body,
   background: linear-gradient(180deg, var(--sunken-2), var(--sunken));
   border-bottom: 1px solid var(--edge);
   position: relative;
+}
+/* Empty browser decks have no waveform to draw or resize. */
+.waveform-band:not(:has(.wf-lane)) {
+  display: none;
 }
 /* zoom control floats in the band's top-right — no vertical space taken */
 .wf-zoom {
@@ -1082,6 +1087,11 @@ body,
 
 /* ── mixer (center) ───────────────────────────────────────── */
 /* ── mixer: Mixxx-style, two channel strips + center VUs + crossfader ── */
+.layout-perform .mixer {
+  /* The mixer stretches to the decks. Its faders' intrinsic height can
+     otherwise inflate the console to ~1000px and starve the library. */
+  contain: size;
+}
 .mixer {
   background: linear-gradient(180deg, var(--panel-2), var(--bg-2));
   border: 1px solid var(--edge);
