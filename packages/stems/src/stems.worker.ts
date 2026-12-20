@@ -26,14 +26,14 @@ const peer = rawr({
       leftBuf: ArrayBuffer,
       rightBuf: ArrayBuffer,
       sampleRate: number,
-      opts: { model?: 'htdemucs' | 'htdemucs_ft'; assetBase?: string; title?: string; gentle?: boolean },
+      opts: { live?:SharedArrayBuffer; model?: 'htdemucs' | 'htdemucs_ft'; assetBase?: string; title?: string; gentle?: boolean },
     ): Promise<ArrayBuffer> {
       const left = new Float32Array(leftBuf);
       const right = new Float32Array(rightBuf);
       const bytes = await generateStems(left, right, sampleRate, {
         model: opts.model,
         assetBase: opts.assetBase,
-        gentle: opts.gentle,
+        live:opts.live, gentle: opts.gentle,
         metadata: opts.title ? { title: opts.title } : undefined,
         onProgress: (p: GenerateProgress) => {
           // fire-and-forget progress notification to the main thread
@@ -53,12 +53,12 @@ const peer = rawr({
     async generateFromFile(
       fileBuf: ArrayBuffer,
       fileName: string,
-      opts: { model?: 'htdemucs' | 'htdemucs_ft'; assetBase?: string; title?: string; gentle?: boolean },
+      opts: { live?:SharedArrayBuffer; model?: 'htdemucs' | 'htdemucs_ft'; assetBase?: string; title?: string; gentle?: boolean },
     ): Promise<ArrayBuffer> {
       const bytes = await generateStemsFromFile(fileBuf, fileName, {
         model: opts.model,
         assetBase: opts.assetBase,
-        gentle: opts.gentle,
+        live:opts.live, gentle: opts.gentle,
         metadata: opts.title ? { title: opts.title } : undefined,
         onProgress: (p: GenerateProgress) => {
           peer.notifiers.progress?.(p);

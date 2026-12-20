@@ -87,20 +87,27 @@ const ECHO_MANIFEST: EffectManifest = {
   ],
 };
 
-function createEcho(ctx: BaseAudioContext): EffectInstance {
+const TAPE:EffectManifest={...ECHO_MANIFEST,id:'tape',name:'Tape delay'}
+function createEcho(ctx: BaseAudioContext,tape=false): EffectInstance {
   const input = new GainNode(ctx, { gain: 1 });
   const delay = new DelayNode(ctx, { delayTime: 0.25, maxDelayTime: 4 });
   const feedback = new GainNode(ctx, { gain: 0.5 });
   const output = new GainNode(ctx, { gain: 1 });
   input.connect(delay);
   delay.connect(output);
-  delay.connect(feedback);
+  const tone=tape?new BiquadFilterNode(ctx,{type:'lowpass',frequency:3200,Q:.5}):null
+  const wow=tape?new OscillatorNode(ctx,{frequency:.63}):null
+  if(tone&&wow){
+   delay.connect(tone).connect(feedback)
+   wow.connect(new GainNode(ctx,{gain:.0012})).connect(delay.delayTime)
+   wow.start()
+  }else delay.connect(feedback);
   feedback.connect(delay);
   let beats = 0.5;
   let bpm = 120;
   const apply = () => delay.delayTime.setTargetAtTime(beatsToSeconds(beats, bpm), ctx.currentTime, 0.02);
   return {
-    manifest: ECHO_MANIFEST,
+    manifest: tape?TAPE:ECHO_MANIFEST,
     input,
     output,
     setParam(key, value) {
@@ -116,7 +123,7 @@ function createEcho(ctx: BaseAudioContext): EffectInstance {
     dispose() {
       input.disconnect();
       delay.disconnect();
-      feedback.disconnect();
+      wow?.stop();wow?.disconnect();tone?.disconnect();feedback.disconnect();
       output.disconnect();
     },
   };
@@ -474,6 +481,16 @@ function createBitcrusher(ctx: BaseAudioContext): EffectInstance {
   };
 }
 
+const NOISE:EffectManifest={id:'sweep',name:'Noise sweep',params:[{key:'amount',label:'Sweep',min:0,max:1,default:0,defaultLink:'linked'}]}
+function sweep(ctx:BaseAudioContext):EffectInstance{
+ const input=new GainNode(ctx),output=new GainNode(ctx)
+ input.connect(output)
+ const audio=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate),ch=audio.getChannelData(0)
+ for(let i=0;i<ch.length;i++)ch[i]=Math.random()*2-1
+ const noise=new AudioBufferSourceNode(ctx,{buffer:audio,loop:true}),filter=new BiquadFilterNode(ctx,{type:'bandpass',frequency:120,Q:2}),gain=new GainNode(ctx,{gain:0})
+ noise.connect(filter).connect(gain).connect(output);noise.start()
+ return {manifest:NOISE,input,output,setParam(_,value){filter.frequency.setTargetAtTime(120*70**value,ctx.currentTime,.025);gain.gain.setTargetAtTime(.22*value,ctx.currentTime,.025)},dispose(){noise.stop();noise.disconnect();filter.disconnect();gain.disconnect();input.disconnect();output.disconnect()}}
+}
 /** The built-in effect registry. */
 export const BUILTIN_EFFECTS: RegisteredEffect[] = [
   { manifest: FILTER_MANIFEST, create: createFilter },
@@ -487,6 +504,8 @@ export const BUILTIN_EFFECTS: RegisteredEffect[] = [
   GATE,
   { manifest: AUTOPAN_MANIFEST, create: createAutopan },
   { manifest: COMPRESSOR_MANIFEST, create: createCompressor },
+  {manifest:TAPE,create:ctx=>createEcho(ctx,true)},
+  {manifest:NOISE,create:sweep},
 ];
 
 export function getEffect(id: string): RegisteredEffect | undefined {

@@ -8,30 +8,64 @@
  * generator, so the UI has real data to render without any Node/filesystem.
  */
 
-import type { DjApi, LibTrack, LibQuery, LoadedFile, ScanSummary, ScanProgress, StoredCue } from '../shared/ipc.js';
+import { browserLibrary, downloadFile } from './browser-library.js';
+import type {
+  DjApi,
+  LibTrack,
+  LibQuery,
+  LoadedFile,
+  ScanSummary,
+  ScanProgress,
+  StoredCue,
+} from '../shared/ipc.js';
 
-// A handful of fake library rows so the list + previews have something to show.
+// Fallback for development when the bundled stem manifest is unavailable.
 function track(
-  id: number, artist: string, title: string, album: string, genre: string, bpm: number, key: string, durationSec: number,
+  id: number,
+  artist: string,
+  title: string,
+  album: string,
+  genre: string,
+  bpm: number,
+  key: string,
+  durationSec: number,
 ): LibTrack {
   return {
-    id, location: `mem://${id}`, filename: `${artist} - ${title}.wav`,
-    artist, title, album, genre, year: '2024', duration: durationSec, bitrate: 320,
-    bpm, firstBeatFrame: 0, key, rating: 0, timesPlayed: 0, filetype: 'wav',
+    id,
+    location: `mem://${id}`,
+    filename: `${artist} - ${title}.wav`,
+    artist,
+    title,
+    album,
+    genre,
+    year: '2024',
+    duration: durationSec,
+    bitrate: 320,
+    bpm,
+    firstBeatFrame: 0,
+    key,
+    rating: 0,
+    timesPlayed: 0,
+    filetype: 'wav',
     dateAdded: '2026-01-01 12:00:00',
-    stemPath: null, stemsGeneratedAt: 0,
+    stemPath: null,
+    stemsGeneratedAt: 0,
   };
 }
 // The first two map to real MP3s served at /mp3/<file> (vite.browser serveMusic),
 // so the web build + e2e exercise actual decode/analysis/scrolling waveforms. The
 // rest are synthetic. mp3File!=null marks the real ones. Used as the FALLBACK library
 // when the demo manifest isn't present (e.g. Playwright e2e against the dev server).
-/** Web demo cue store (no persistent library): session-only, keyed by track id. */
-const webCues = new Map<number, StoredCue[]>();
 
 const DEMO_TRACKS: Array<LibTrack & { mp3File?: string }> = [
-  { ...track(1, 'The Who', "I Can't Explain", '', 'Rock', 0, '', 125), mp3File: "The Who - I Can't Explain.mp3" },
-  { ...track(2, 'Bill Withers', "Ain't No Sunshine", '', 'Soul', 0, '', 125), mp3File: 'Bill Withers - Ain\'t No Sunshine.mp3' },
+  {
+    ...track(1, 'The Who', "I Can't Explain", '', 'Rock', 0, '', 125),
+    mp3File: "The Who - I Can't Explain.mp3",
+  },
+  {
+    ...track(2, 'Bill Withers', "Ain't No Sunshine", '', 'Soul', 0, '', 125),
+    mp3File: "Bill Withers - Ain't No Sunshine.mp3",
+  },
   track(3, 'Tycho', 'Awake', 'Awake', 'Ambient', 115, '11B', 320),
   track(4, 'Jon Hopkins', 'Emerald Rush', 'Singularity', 'Techno', 126, '4A', 365),
 ];
@@ -107,13 +141,22 @@ function synthWav(seconds: number, bpm: number, sampleRate = 48000): ArrayBuffer
   const dataLen = frames * numCh * bytesPerSample;
   const buf = new ArrayBuffer(44 + dataLen);
   const dv = new DataView(buf);
-  const wr = (o: number, s: string) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
-  wr(0, 'RIFF'); dv.setUint32(4, 36 + dataLen, true); wr(8, 'WAVE');
-  wr(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true);
-  dv.setUint16(22, numCh, true); dv.setUint32(24, sampleRate, true);
+  const wr = (o: number, s: string) => {
+    for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i));
+  };
+  wr(0, 'RIFF');
+  dv.setUint32(4, 36 + dataLen, true);
+  wr(8, 'WAVE');
+  wr(12, 'fmt ');
+  dv.setUint32(16, 16, true);
+  dv.setUint16(20, 1, true);
+  dv.setUint16(22, numCh, true);
+  dv.setUint32(24, sampleRate, true);
   dv.setUint32(28, sampleRate * numCh * bytesPerSample, true);
-  dv.setUint16(32, numCh * bytesPerSample, true); dv.setUint16(34, 16, true);
-  wr(36, 'data'); dv.setUint32(40, dataLen, true);
+  dv.setUint16(32, numCh * bytesPerSample, true);
+  dv.setUint16(34, 16, true);
+  wr(36, 'data');
+  dv.setUint32(40, dataLen, true);
 
   let off = 44;
   for (let i = 0; i < frames; i++) {
@@ -123,11 +166,16 @@ function synthWav(seconds: number, bpm: number, sampleRate = 48000): ArrayBuffer
     const kick = Math.exp(-beatPhase * 18) * Math.sin(2 * Math.PI * 60 * t);
     // mid harmonic + hi sweep so the 3 frequency bands all have content
     const mid = 0.4 * Math.sin(2 * Math.PI * 330 * t) * (0.5 + 0.5 * Math.sin(t * 0.7));
-    const hi = 0.25 * Math.sin(2 * Math.PI * 4000 * t) * Math.exp(-((i % (beatFrames / 4)) / (beatFrames / 4)) * 6);
+    const hi =
+      0.25 *
+      Math.sin(2 * Math.PI * 4000 * t) *
+      Math.exp(-((i % (beatFrames / 4)) / (beatFrames / 4)) * 6);
     const s = Math.max(-1, Math.min(1, 0.8 * kick + mid + hi));
     const v = (s * 32767) | 0;
-    dv.setInt16(off, v, true); off += 2; // L
-    dv.setInt16(off, v, true); off += 2; // R
+    dv.setInt16(off, v, true);
+    off += 2; // L
+    dv.setInt16(off, v, true);
+    off += 2; // R
   }
   return buf;
 }
@@ -141,7 +189,12 @@ async function pickAudioFile(): Promise<File | null> {
   if (w.showOpenFilePicker) {
     try {
       const [h] = await w.showOpenFilePicker({
-        types: [{ description: 'Audio', accept: { 'audio/*': ['.mp3', '.m4a', '.flac', '.wav', '.ogg', '.stem.mp4'] } }],
+        types: [
+          {
+            description: 'Audio',
+            accept: { 'audio/*': ['.mp3', '.m4a', '.flac', '.wav', '.ogg', '.stem.mp4'] },
+          },
+        ],
         multiple: false,
       });
       return h ? await h.getFile() : null;
@@ -167,7 +220,9 @@ export function makeBrowserDj(demo?: {
   // Use the bundled pre-processed demo songs when present; otherwise the synth fallback.
   const useDemo = !!demo && demo.rows.length > 0;
   const seed: Array<LibTrack & { mp3File?: string }> = useDemo ? demo!.rows : DEMO_TRACKS;
-  const lib = new Map(seed.map((t) => [t.id, t]));
+  const lib = new Map(seed.map((t) => [t.id, { ...t }]));
+  const webCues = new Map<number, StoredCue[]>();
+  const generated = new Map<number, LoadedFile>();
   const stemUrl = demo?.stemUrl ?? new Map<number, string>();
   const peaksUrl = demo?.peaksUrl ?? new Map<number, string>();
   // user-uploaded files (web demo "open your own"), keyed by their synthetic id
@@ -177,16 +232,26 @@ export function makeBrowserDj(demo?: {
   // Resolve a track to its audio: a bundled .stem.mp4 (pre-separated, loads instantly), a
   // user upload, a real served MP3, or a synth tone (fallback).
   const fileFor = async (t: LibTrack & { mp3File?: string }): Promise<LoadedFile> => {
-    if (uploads.has(t.id)) return uploads.get(t.id)!;
+    if (uploads.has(t.id)) {
+      const file = uploads.get(t.id)!;
+      return { ...file, data: file.data.slice(0) };
+    }
     const su = stemUrl.get(t.id);
     if (su) {
       const res = await fetch(su);
+      if (!res.ok) throw new Error('Could not load ' + t.filename);
       return {
         name: t.filename,
         path: t.location,
         data: await res.arrayBuffer(),
         isStem: true,
-        meta: { title: t.title ?? undefined, artist: t.artist ?? undefined, key: t.key ?? undefined, bpm: t.bpm, firstBeatFrame: t.firstBeatFrame },
+        meta: {
+          title: t.title ?? undefined,
+          artist: t.artist ?? undefined,
+          key: t.key ?? undefined,
+          bpm: t.bpm,
+          firstBeatFrame: t.firstBeatFrame,
+        },
       };
     }
     if (t.mp3File) {
@@ -197,49 +262,72 @@ export function makeBrowserDj(demo?: {
         /* fall through to synth */
       }
     }
-    return { name: t.filename, path: t.location, data: synthWav(Math.min(t.duration ?? 30, 30), t.bpm || 120) };
+    return {
+      name: t.filename,
+      path: t.location,
+      data: synthWav(Math.min(t.duration ?? 30, 30), t.bpm || 120),
+    };
   };
 
   return {
+    ...browserLibrary(lib, webCues),
     // Web demo: open your own audio via a file picker. Reads the file in-browser, adds a
     // library row, and returns it for loading. Uploaded files run live separation if the
     // user generates stems (with the perf warning).
-    openTrack: async (): Promise<LoadedFile> => {
+    openTrack: async (): Promise<LoadedFile | null> => {
       const file = await pickAudioFile();
-      if (!file) return fileFor(seed[0]!); // cancelled → no-op-ish (load the first demo)
+      if (!file) return null;
       const data = await file.arrayBuffer();
       const id = nextUploadId++;
       const name = file.name.replace(/\.[^.]+$/, '');
-      const loaded: LoadedFile = { name: file.name, path: `upload://${id}`, data };
+      const loaded: LoadedFile = {
+        name: file.name,
+        path: `upload://${id}`,
+        data,
+        isStem: /\.stem\.mp4$/i.test(file.name),
+      };
       uploads.set(id, loaded);
       lib.set(id, {
         ...track(id, name, name, '', '', 0, '', 0),
         location: `upload://${id}`,
         filename: file.name,
+        stemPath: loaded.isStem ? loaded.path! : null,
       });
-      return loaded;
+      return { ...loaded, data: data.slice(0) };
     },
     readTrack: async (path: string) => {
-      const t = [...lib.values()].find((x) => x.location === path) ?? DEMO_TRACKS[0]!;
+      const t = [...lib.values()].find((x) => x.location === path);
+      if (!t) throw new Error('Track not in this session');
       return fileFor(t as LibTrack & { mp3File?: string });
     },
     libraryQuery: async (q: LibQuery) => {
       const s = (q.search ?? '').toLowerCase();
-      return [...lib.values()].filter(
-        (t) => !s || `${t.artist} ${t.title} ${t.album} ${t.genre}`.toLowerCase().includes(s),
+      const rows = [...lib.values()].filter((t) =>
+        /^id:\d+$/.test(s)
+          ? t.id === Number(s.slice(3))
+          : !s || `${t.artist} ${t.title} ${t.album} ${t.genre}`.toLowerCase().includes(s),
       );
+      if (q.sortColumn) {
+        const key = q.sortColumn as keyof LibTrack;
+        rows.sort(
+          (a, b) =>
+            (q.sortDesc ? -1 : 1) *
+            String(a[key] ?? '').localeCompare(String(b[key] ?? ''), undefined, { numeric: true }),
+        );
+      }
+      return rows.slice(q.offset ?? 0, (q.offset ?? 0) + (q.limit ?? rows.length));
     },
     libraryCount: async (search?: string) => {
       const s = (search ?? '').toLowerCase();
-      return [...lib.values()].filter((t) => !s || `${t.artist} ${t.title}`.toLowerCase().includes(s)).length;
+      return [...lib.values()].filter(
+        (t) => !s || `${t.artist} ${t.title}`.toLowerCase().includes(s),
+      ).length;
     },
     libraryScan: async (): Promise<ScanSummary> => ({ scanned: lib.size, added: 0 }),
     librarySync: async (): Promise<ScanSummary> => ({ scanned: lib.size, added: 0, removed: 0 }),
     libraryDirectories: async () => [],
     libraryAddDirectory: async () => null,
     libraryRemoveDirectory: async () => {},
-    settingsGet: async () => null,
-    settingsSet: async () => {},
     displayOpen: async () => false,
     displaySend: () => {},
     onDisplayFrame: () => () => {},
@@ -255,13 +343,12 @@ export function makeBrowserDj(demo?: {
     controllerConfigGet: async () => null,
     controllerConfigSet: async () => false,
     onScanProgress: (_cb: (p: ScanProgress) => void) => () => {},
-    readTrackById: async (id: number) => {
+    readTrackById: async (id: number, preferOriginal = false) => {
+      const saved = generated.get(id);
+      if (saved && !preferOriginal) return { ...saved, data: saved.data.slice(0) };
       const t = lib.get(id);
       return t ? fileFor(t as LibTrack & { mp3File?: string }) : null;
     },
-    librarySetAnalysis: async () => {},
-    libraryWaveform: async () => null,
-    libraryDownbeats: async () => null,
     // Web demo: no persistent library, so cues live for the session only.
     libraryGetCues: async (id: number) => webCues.get(id) ?? [],
     librarySetCues: async (id: number, cues: StoredCue[]) => {
@@ -282,36 +369,21 @@ export function makeBrowserDj(demo?: {
     },
     librarySetStemWaveforms: async () => {},
     libraryStemsNeedingWaveforms: async () => [],
-    libraryUnanalyzed: async () => [],
-    libraryReanalyzeAll: async () => 0,
-    libraryStemless: async () => [],
-    libraryIncrementPlay: async () => {},
-    // playlists — the web demo uses a simpler in-session model (no SQLite); these are no-op
-    // stubs for now so the shared DjApi type is satisfied.
-    libraryPlaylists: async () => [],
-    libraryPlaylistTracks: async () => [],
-    libraryCreatePlaylist: async () => 0,
-    libraryAddToPlaylist: async () => {},
-    libraryRemoveFromPlaylist: async () => {},
-    libraryRenamePlaylist: async () => {},
-    libraryDeletePlaylist: async () => {},
-    libraryCrates: async () => [],
-    libraryCrateTracks: async () => [],
-    libraryCreateCrate: async () => 0,
-    libraryAddToCrate: async () => {},
-    libraryRemoveFromCrate: async () => {},
-    libraryRenameCrate: async () => {},
-    libraryDeleteCrate: async () => {},
-    libraryCratesForTrack: async () => [],
-    libraryHistory: async () => [],
     drivesList: async () => [],
-    libraryLyrics: async () => null,
-    librarySetLyrics: async () => {},
     linkEnable: async () => {
       throw new Error('Ableton Link needs the desktop app');
     },
     linkSetTempo: async () => {},
-    linkState: async () => ({ enabled: false, peers: 0, bpm: 120, intercept: 0, microsPerBeat: 500000, beatOrigin: 0, timeOrigin: 0, isPlaying: false }),
+    linkState: async () => ({
+      enabled: false,
+      peers: 0,
+      bpm: 120,
+      intercept: 0,
+      microsPerBeat: 500000,
+      beatOrigin: 0,
+      timeOrigin: 0,
+      isPlaying: false,
+    }),
     onLinkState: () => () => {},
     broadcastStart: async () => {
       throw new Error('broadcasting needs the desktop app');
@@ -320,18 +392,29 @@ export function makeBrowserDj(demo?: {
     broadcastChunk: () => {},
     onBroadcastStatus: () => () => {},
     libraryMissing: async () => [],
-    librarySuggest: async () => [],
-    libraryPlanSet: async () => ({ playlistId: 0, count: 0 }),
     libraryRelinkFolder: async () => null,
     libraryDuplicates: async () => [],
     libraryWriteTrackFile: async () => false,
-    libraryImportFile: async () => null,
-    libraryExportFile: async () => null,
+
     onDrivesChanged: () => () => {},
     driveImport: async () => ({ tracks: 0, cues: 0, playlists: 0 }),
-    libraryUpdateTrack: async () => {},
-    saveStems: async () => null,
-    saveRecording: async () => null,
+    saveStems: async (id, data) => {
+      const t = lib.get(id);
+      if (!t) return null;
+      const name = t.filename.replace(/\.[^.]+$/, '') + '.stem.mp4';
+      t.stemPath = 'stem://' + id;
+      t.stemsGeneratedAt = Date.now();
+      generated.set(id, { name, data, isStem: true, path: t.stemPath });
+      downloadFile(name, data);
+      return t.stemPath;
+    },
+    saveRecording: async (bytes, ext = 'wav', cue) => {
+      const base = 'MochaMix-' + new Date().toISOString().replace(/[:.]/g, '-');
+      const name = base + '.' + ext;
+      downloadFile(name, bytes);
+      if (cue) downloadFile(base + '.cue', cue.replace('__FILE__', name));
+      return name;
+    },
     trackCover: async () => null,
   };
 }

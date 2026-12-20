@@ -19,6 +19,8 @@ export interface LoadedFile {
     key?: string;
     bpm?: number;
     /** Stored grid phase (frame of beat 1) so sync/smart-fader align correctly. */
+    bpmLocked?: boolean;
+    constantGrid?: boolean;
     firstBeatFrame?: number;
   };
 }
@@ -85,7 +87,7 @@ export interface TrackMetadataPatch {
 export interface DjDrive {
   root: string;
   name: string;
-  kinds: Array<'rekordbox' | 'serato' | 'engine'>;
+  kinds: Array<'onelibrary' | 'rekordbox' | 'serato' | 'engine'>;
 }
 
 /** Icecast connection settings (Preferences > Broadcast). */
@@ -123,7 +125,17 @@ export interface ScanProgress {
   current: string;
 }
 
+export interface McpSettings {
+  enabled: boolean;
+  port: number;
+  url: string;
+  error: string;
+  override: boolean;
+}
+
 export interface DjApi {
+  booth?: (command: BoothCommand)=>Promise<string>;
+  mcpSettings?: (change?: { enabled: boolean; port: number }) => Promise<McpSettings>;
   /** Open a file dialog and return the chosen track's bytes (or null). */
   openTrack: () => Promise<LoadedFile | null>;
   /** Read a dropped file path's bytes. */
@@ -132,6 +144,7 @@ export interface DjApi {
   // library
   libraryQuery: (q: LibQuery) => Promise<LibTrack[]>;
   libraryCount: (search?: string) => Promise<number>;
+  librarySetSampleRate?: (rate:number)=>void;
   libraryScan: () => Promise<ScanSummary | null>;
   /** Sync the whole library: rescan all known folders, add new, sweep deleted. */
   librarySync: () => Promise<ScanSummary>;
@@ -230,7 +243,7 @@ export interface DjApi {
   onDrivesChanged: (cb: (drives: DjDrive[]) => void) => () => void;
   /** Import a drive's library (tracks stay on the drive) with cues, grids, playlists. */
   driveImport: (root: string, sampleRate: number) => Promise<{ tracks: number; cues: number; playlists: number }>;
-  /** Import rekordbox XML / Traktor NML / Apple Music XML / Serato crate / M3U / CSV files. */
+  /** Import supported libraries and playlists. Desktop also reads Engine DJ and Mixxx SQLite files. */
   libraryImportFile: (sampleRate: number) => Promise<{ tracks: number; cues: number; playlists: number } | null>;
   /** Export the library (or one playlist/crate) as rekordbox XML / Traktor NML / M3U / CSV. */
   libraryExportFile: (
@@ -252,6 +265,7 @@ export interface DjApi {
   libraryDuplicates: () => Promise<number[][]>;
   // live broadcasting
   /** A track's synced lyrics (stored, .lrc sidecar, or embedded), or null. */
+  prepareTrack?: (id: number, rate: number, request: import('./preparation.js').Request) => Promise<import('./preparation.js').Preview>;
   libraryLyrics: (id: number) => Promise<import('./lyrics.js').Lyrics | null>;
   librarySetLyrics: (id: number, l: import('./lyrics.js').Lyrics | null) => Promise<void>;
   /** Ableton Link: join/leave the session (bpm seeds a new session). */
@@ -292,3 +306,12 @@ export interface LinkState {
   timeOrigin: number;
   isPlaying: boolean;
 }
+export type BoothCommand =
+ | {op:'os2l',host:string,port:number,bpm:number,pos:number,change:boolean} | {op:'endLights'|'endStream'}
+ | {op:'stream',url:string} | {op:'radio',host:string,port:number,password:string} | {op:'chunk',data:ArrayBuffer}
+ | {op:'browse'|'refresh'|'detach'} | {op:'adopt',indices:number[],rate:number}
+ | {op:'export',ids:number[],rate:number}
+ | {op:'backup'|'restore'|'start'|'stop'|'requests'}
+ | {op:'identify',id:number,key:string}
+ | {op:'broadcast',title:string}
+ | {op:'osc'|'lights',host:string,port:number,values:number[]}

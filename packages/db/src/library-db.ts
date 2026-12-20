@@ -12,6 +12,7 @@ import { rankSuggestions, type Suggestion } from './suggest.js';
 import { CueType, type CueRow, type TrackInput, type TrackRow, type TrackMetadataPatch } from './types.js';
 
 export interface QueryOptions {
+  trackId?: number;
   search?: string;
   sortColumn?: string;
   sortDesc?: boolean;
@@ -343,6 +344,10 @@ export class LibraryDb {
       FROM library l JOIN track_locations t ON l.location = t.id
       WHERE l.mixxx_deleted = 0 AND t.fs_deleted = 0 AND (${search.where})`;
     const params: unknown[] = [...search.params];
+    if (opts.trackId !== undefined) {
+      sql += ' AND l.id = ?';
+      params.push(opts.trackId);
+    }
 
     const sortCol = opts.sortColumn && SORTABLE.has(opts.sortColumn) ? opts.sortColumn : 'artist';
     const sqlCol = SORT_COLUMN_SQL[sortCol] ?? sortCol;
@@ -361,7 +366,7 @@ export class LibraryDb {
   }
 
   getTrack(id: number): TrackRow | undefined {
-    return this.queryTracks().find((t) => t.id === id);
+    return this.queryTracks({ trackId: id })[0];
   }
 
   countTracks(search?: string): number {

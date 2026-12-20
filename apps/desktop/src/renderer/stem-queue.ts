@@ -1,3 +1,6 @@
+import type {Engine} from '@dj/audio-engine'
+import {getDeckAudio} from './deck-audio.js'
+import {getDeckTrack} from './deck-state.js'
 /**
  * Stem-generation queue - the user clicks "Generate Stems" on a library row, this
  * decodes the track → runs WebGPU Demucs separation + AAC encode + .stem.mp4 mux
@@ -76,7 +79,8 @@ export class StemQueue {
   }
 
   /** Queue a track for stem generation (dedup) and start if idle. */
-  enqueue(id: number): void {
+  private live=new Map<number,{engine:Engine,d:number,position:()=>number}>()
+  enqueue(id: number,source?:{engine:Engine,d:number,position:()=>number}): void {
     if (
       id === this.status.current ||
       this.queue.includes(id) ||
@@ -84,7 +88,7 @@ export class StemQueue {
     ) {
       return;
     }
-    this.status.failed.delete(id); // re-queuing a failed one clears the error
+    if(source)this.live.set(id,source);this.status.failed.delete(id); // re-queuing a failed one clears the error
     this.queue.push(id);
     this.status.remaining = this.queue.length + (this.status.current != null ? 1 : 0);
     this.emit();
@@ -112,7 +116,7 @@ export class StemQueue {
           console.error('[stems] generation failed for track', id, e);
           this.status.failed.add(id);
         }
-        await new Promise((r) => setTimeout(r, 0));
+        this.live.delete(id);await new Promise((r) => setTimeout(r, 0));
       }
     } finally {
       this.status.current = null;
@@ -188,10 +192,18 @@ export class StemQueue {
     const gentle = this.isAnyDeckPlaying();
     if (gentle) console.log('[stems] a deck is playing - generating in gentle mode (paced GPU)');
 
+    const target=this.live.get(id)
+    const a=target&&getDeckTrack(target.d).libraryId===id?getDeckAudio(target.d):null
+    let live:SharedArrayBuffer|undefined
+    if(target&&a&&!a.stems&&a.frames/a.sampleRate<300){
+      live=new SharedArrayBuffer(12+32*(Math.ceil(a.frames*44100/a.sampleRate)+44100))
+      Atomics.store(new Int32Array(live,0,3),1,Math.max(0,Math.floor(target.position()*44100)-44100))
+      target.engine.progressive(target.d,live,44100)
+    }
     let bytes: Uint8Array;
     try {
       bytes = await generateStemsFromFileInWorker(file.data, file.name, {
-        title: file.name,
+        live,title: file.name,
         gentle,
         onProgress,
       });

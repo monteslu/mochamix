@@ -128,6 +128,7 @@ export class InputManager {
       .map((d) => ({ deviceId: d.deviceId, label: d.label || 'Unknown input' }));
   }
 
+  tap(group:Group,monitor=false){const s=this.slots.find(x=>x.group===group);return monitor?s?.pregain:s?.gate}
   groups(): Array<{ group: Group; isMic: boolean; deviceId: string | null }> {
     return this.slots.map((s) => ({ group: s.group, isMic: s.isMic, deviceId: s.deviceId }));
   }

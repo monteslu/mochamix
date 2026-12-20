@@ -1,3 +1,4 @@
+import { createPerformance } from './agent-performance.js';
 /**
  * The renderer's DJ runtime context: builds the control bus (with SAB) + the
  * audio Engine, and exposes them + a `useControl` hook to the React tree. This is
@@ -7,6 +8,7 @@
  * useControl (the analog of a Mixxx skin <Connection> / QmlControlProxy).
  */
 
+import { prepareTrack } from './prepare-track.js';
 import { initCuePersistence, cuePersistence } from './cue-persistence.js';
 import { KeyboardService } from './keyboard-service.js';
 import { AutoDj } from './autodj.js';
@@ -185,11 +187,13 @@ function buildRuntime(): {
   });
   // Auto DJ: loads library tracks itself (starts audio on first use).
   const autodj = new AutoDj({
+    library: () => window.dj.libraryQuery({ limit: 100000 }),
+    radar: (seed) => window.dj.librarySuggest(seed, 100),
     bus,
     load: async (d, id) => {
       await engine.start();
       const file = await window.dj.readTrackById(id);
-      if (!file) return;
+      if (!file) throw new Error('Track unavailable. Check the file or remove it from the queue.');
       const t = (await window.dj.libraryQuery({ search: `id:${id}`, limit: 1 }))[0];
       await loadTrackToDeck({ engine, bus, analysis }, d, {
         file,
@@ -255,6 +259,8 @@ function buildRuntime(): {
   // tests exercise exactly what the UI does.
   (globalThis as Record<string, unknown>).__dj = {
     ...runtime,
+    performance: createPerformance(bus, engine),
+    prepareTrack: (id: number, request: import('../shared/preparation.js').Request) => prepareTrack(engine, id, request),
     // libraryId (optional) ties the load to a library row: cues restore + persist, play
     // count + history are logged, exactly like a load from the library table.
     loadToDeck: (deckIndex: number, file: { name: string; data: ArrayBuffer; path?: string; isStem?: boolean }, libraryId?: number) =>
@@ -278,6 +284,7 @@ export function DjProvider({ children }: { children: ReactNode }): React.JSX.Ele
     }
     await applyLatencyPreference(runtime.engine);
     await runtime.engine.start();
+    window.dj.librarySetSampleRate?.(runtime.engine.latencyMs()?.sampleRate ?? 48000);
     void restoreRouting(runtime.engine);
     void restoreInputs(runtime.engine);
     void runtime.vinyl.applyAll();

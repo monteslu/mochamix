@@ -107,6 +107,7 @@ class EngineProcessor extends AudioWorkletProcessor {
         this.loadTrack(msg);
         break;
       }
+      case "progressive": this.decks[msg.deck]?.playback.progressive(msg.buffer,msg.rate);break;
       case 'loadStems': {
         this.loadStems(msg);
         break;

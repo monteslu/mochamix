@@ -7,6 +7,7 @@ export type InteropFormat =
   | 'rekordbox-xml'
   | 'traktor-nml'
   | 'itunes-xml'
+  | 'virtualdj-xml'
   | 'serato-crate'
   | 'serato-database'
   | 'm3u'
@@ -39,6 +40,7 @@ export function detectFormat(filename: string, firstBytes?: Uint8Array | string)
   if (serato) return serato;
   const head = headText(firstBytes);
   if (head) {
+    if (head.includes('<VirtualDJ_Database')) return 'virtualdj-xml';
     if (/<DJ_PLAYLISTS[\s>]/.test(head)) return 'rekordbox-xml';
     if (/<NML[\s>]/.test(head)) return 'traktor-nml';
     if (/<plist[\s>]/.test(head) || /<!DOCTYPE plist/i.test(head)) return 'itunes-xml';

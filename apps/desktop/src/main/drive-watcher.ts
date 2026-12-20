@@ -17,6 +17,7 @@ import type { DjDrive } from '../shared/ipc.js';
 /** Which DJ libraries a volume root carries (pure; `exists` injected for tests). */
 export function classifyDrive(root: string, exists: (p: string) => boolean): DjDrive['kinds'] {
   const kinds: DjDrive['kinds'] = [];
+  if (exists(join(root,'PIONEER','rekordbox','exportLibrary.db'))) kinds.push('onelibrary');
   if (exists(join(root, 'PIONEER', 'rekordbox', 'export.pdb'))) kinds.push('rekordbox');
   if (exists(join(root, '_Serato_'))) kinds.push('serato');
   if (exists(join(root, 'Engine Library'))) kinds.push('engine');

@@ -116,6 +116,7 @@ function watchedKeys(): string[] {
 }
 
 interface DeckSlot {
+  generation: number;
   libraryId: number | null;
   timer: ReturnType<typeof setTimeout> | null;
   /** True while restore() writes to the bus (those writes are not user edits). */
@@ -136,7 +137,7 @@ export class CuePersistence {
     numDecks: number,
     private readonly storage: CueStorage,
   ) {
-    this.slots = Array.from({ length: numDecks }, () => ({ libraryId: null, timer: null, applying: false }));
+    this.slots = Array.from({ length: numDecks }, () => ({ generation: 0, libraryId: null, timer: null, applying: false }));
     const keys = watchedKeys();
     for (let d = 0; d < numDecks; d++) {
       const g = deckGroup(d + 1);
@@ -148,7 +149,10 @@ export class CuePersistence {
   beginLoad(deckIndex: number): void {
     this.flush(deckIndex);
     const s = this.slots[deckIndex];
-    if (s) s.libraryId = null;
+    if (s) {
+      s.generation++;
+      s.libraryId = null;
+    }
   }
 
   /** Call AFTER the engine load: apply the track's stored cues, then watch it. `sound`
@@ -156,6 +160,7 @@ export class CuePersistence {
   async restore(deckIndex: number, libraryId: number | null, sound?: { first: number; last: number }): Promise<void> {
     const s = this.slots[deckIndex];
     if (!s) return;
+    const generation = s.generation;
     const labels: Array<string | null> = new Array(MAX_HOTCUES).fill(null);
     if (libraryId != null) {
       let cues: StoredCue[] = [];
@@ -164,6 +169,7 @@ export class CuePersistence {
       } catch (e) {
         console.warn('[cues] load failed', e);
       }
+      if (generation !== s.generation) return; // A newer track replaced this one during IPC.
       s.applying = true;
       try {
         labels.splice(0, labels.length, ...applyCuesToBus(this.bus, deckGroup(deckIndex + 1), cues));

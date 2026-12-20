@@ -14,11 +14,13 @@ import { join } from 'node:path';
 import type { BrowserWindow } from 'electron';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { performanceTools } from '../shared/performance.js';
 import { z } from 'zod';
 import { planSet, type TrackRow, type LibraryDb } from '@dj/db';
 import { parseMidiMapping, serializeMapping, applyLearned, emptyMapping } from '@dj/controller-host';
 
 export interface McpDeps {
+  running?: () => boolean;
   window(): BrowserWindow | null;
   query(search?: string): TrackRow[];
   recordingsDir(): string;
@@ -42,6 +44,18 @@ const HELPERS = `
   window.__mcp = {
     deckState(n) {
       return {
+        title: dj.performance.title(n),
+        loading: !!get(g(n),'loading'),
+        stems: !!get(g(n),'has_stems'),
+        scratching: !!get(g(n),'scratch2_enable'),
+        loop: !!get(g(n),'loop_enabled'),
+        slip: !!get(g(n),'slip_enabled'),
+        variableTempo: !!get(g(n),'variable_tempo'),
+        beatDistance: get(g(n),'beat_distance'),
+        vu: get(g(n),'vu_meter'),
+        peak: !!get(g(n),'peak_indicator'),
+        remainingSec: +(get(g(n),'duration')*(1-get(g(n),'playposition'))).toFixed(2),
+        cues: Array.from({length:36},(_,i)=>i+1).filter(i=>get(g(n),'hotcue_'+i+'_enabled')),
         loaded: get(g(n), 'track_loaded') > 0.5,
         playing: get(g(n), 'play') > 0.5,
         position: +get(g(n), 'playposition').toFixed(4),
@@ -60,9 +74,16 @@ const HELPERS = `
       return { decks: Array.from({ length: nd }, (_, i) => this.deckState(i + 1)), crossfader: +get('[Master]', 'crossfader').toFixed(3), recording: dj.recording.isRecording() };
     },
     async load(n, trackId, path) {
+      const idle = () => {
+        if (n > get('[App]', 'num_decks')) throw new Error('Deck is outside the current layout');
+        if (get(g(n),'play') || get(g(n),'scratch2_enable') || get(g(n),'loading'))
+          throw new Error('Choose a stopped deck before loading a new track');
+      };
+      idle();
       await dj.engine.start();
       const f = trackId != null ? await window.dj.readTrackById(trackId) : await window.dj.readTrack(path);
       if (!f) throw new Error('track not found');
+      idle();
       await dj.loadToDeck(n - 1, f, trackId ?? undefined);
       return this.deckState(n);
     },
@@ -108,15 +129,44 @@ const HELPERS = `
         step();
       });
     },
+    check(a,b,bars,cue) {
+      if (![1,2].includes(a) || ![1,2].includes(b) || a === b) throw new Error('Use distinct decks 1 and 2 for crossfader transitions');
+      const from = this.deckState(a), to = this.deckState(b);
+      const issues = [], warnings = [];
+      if (!from.loaded || !to.loaded || from.loading || to.loading) issues.push('Load both decks and wait for decoding');
+      if (!from.playing) issues.push('Start the outgoing deck');
+      if (this.blending) issues.push('A transition is already in progress');
+      if (from.scratching || to.scratching) issues.push('Release the platter first');
+      if (cue && !to.cues.includes(cue)) issues.push('Hotcue ' + cue + ' is not set on deck ' + b);
+      if (!from.bpm || !to.bpm) warnings.push('Tempo analysis incomplete');
+      if (from.variableTempo || to.variableTempo) warnings.push('Variable tempo: monitor drift');
+      if (to.volume === 0 || get(g(b),'mute')) issues.push('Incoming channel is silent');
+      const seconds = bars * 240 / (from.bpm || from.fileBpm || 124);
+      if (!from.loop && from.remainingSec < seconds) warnings.push('Outgoing deck may end before the blend finishes');
+      if (get('[AutoDJ]','enabled')) warnings.push('Auto DJ is active');
+      return { ready: !issues.length, issues, warnings, seconds, from, to };
+    },
     /**
-     * Phrase-aligned blend from deck a into deck b over 'bars' bars: sync b to a, start b on
+     * Two-deck blend from deck a into deck b over 'bars' bars: sync b to a, start b on
      * a's next bar line, ride the crossfader, swap the bass at the midpoint (the classic
      * house move), then stop a.
      */
     async transition(a, b, bars, record, smart, cue) {
+      if (this.blending) throw new Error('A transition is already in progress');
+      const check = this.check(a,b,bars,cue);
+      if (!check.ready) throw new Error(check.issues.join('; '));
+      this.blending = true;
+      const prior = get('[Master]', 'smart_fader_enabled');
+      try {
+        return await this.blend(a,b,bars,record,smart,cue);
+      } finally {
+        this.blending = false;
+        set('[Master]', 'smart_fader_enabled',prior);
+      }
+    },
+    async blend(a, b, bars, record, smart, cue) {
       // Smart Fader (the crossfader blends tempo A -> B) owns the decks' rates while it is
       // on; a classic transition turns it off for the blend and restores it after.
-      const smartWas = get('[Master]', 'smart_fader_enabled');
       set('[Master]', 'smart_fader_enabled', smart ? 1 : 0);
       const bpm = get(g(a), 'bpm') || get(g(a), 'file_bpm') || 124;
       const barMs = (60000 / bpm) * 4;
@@ -133,7 +183,7 @@ const HELPERS = `
       if (record && !dj.recording.isRecording()) await dj.recording.start();
       set(g(b), 'filterLow', 0);
       // start the incoming track at a hotcue (Cheerion writes 'mix in' as cue 1)
-      if (cue) { try { this.jumpCue(b, cue); } catch (e) { /* not set: start where it is */ } }
+      if (cue) this.jumpCue(b, cue);
       set(g(b), 'play', 1);
       const total = bars * barMs;
       const xf = this.ramp('[Master]', 'crossfader', a === 1 ? -1 : 1, a === 1 ? 1 : -1, total);
@@ -143,7 +193,6 @@ const HELPERS = `
       set(g(a), 'play', 0);
       set(g(a), 'filterLow', 1);
       set(g(a), 'sync_leader', 0);
-      set('[Master]', 'smart_fader_enabled', smartWas);
       return { ...this.state(), smartFader: !!smart };
     },
     async recordStart() { await dj.engine.start(); await dj.recording.start(); return true; },
@@ -159,11 +208,17 @@ const HELPERS = `
 })()`;
 
 async function page<T>(deps: McpDeps, expr: string): Promise<T> {
+  if (deps.running && !deps.running()) throw new Error('MCP server has stopped');
   const win = deps.window();
   if (!win || win.isDestroyed()) throw new Error('the MochaMix window is not open');
   const ok = await win.webContents.executeJavaScript(HELPERS);
   if (!ok) throw new Error('the DJ runtime is not ready yet');
-  return (await win.webContents.executeJavaScript(expr, true)) as T;
+  // Electron masks thrown renderer exceptions. Return the actionable message to the agent.
+  const result = await win.webContents.executeJavaScript(
+    `(async () => { try { return { value: await (${expr}) }; } catch (err) { return { error: String(err.message || err) }; } })()`, true,
+  ) as { value: T; error?: string };
+  if (result.error) throw new Error(result.error);
+  return result.value;
 }
 
 const text = (v: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(v, null, 1) }] });
@@ -180,14 +235,23 @@ function build(deps: McpDeps): McpServer {
     { name: 'mochamix', version: '0.1.0' },
     {
       instructions:
-        'MochaMix is a DJ app (2 decks, or 4 when enabled). Typical loop: library search -> deck load -> deck play -> mix transition {from, to, bars, record:true} -> record stop (a WAV you can measure). ' +
-        'Prep: suggest {trackId} for what to play next, plan {crateId|playlistId|search, minutes} to build an ordered set (save it as a playlist or queue it to Auto DJ), autocues {deck} to mark intro/drop/break/outro, stems {trackId} to generate stems. ' +
+        'MochaMix is a DJ app (2 decks, or 4 when enabled). Read audience before picking music. Use pads list, fx catalog, sampler, stemMix, scratch and control groups to discover performance options. Typical loop: library search -> deck load -> deck play -> mix check -> mix transition {from, to, bars, record:true} -> record stop (a WAV you can measure). ' +
+        'Prep: suggest {trackId} for what to play next, plan {crateId|playlistId|search, minutes} to build an ordered set (save it as a playlist or queue it to Auto DJ), autocues {deck} to mark intro/drop/break/outro, stems {trackIds} to generate stems. ' +
         'Anything else: control get/set any Mixxx-style [group],key (e.g. [EffectRack1_EffectUnit1],mix, [Sampler1],cue_gotoandplay, [AutoDJ],enabled).',
     },
   );
+  for (const [name, def] of Object.entries(performanceTools)) {
+    mcp.registerTool(name, { description: def.description, inputSchema: z.object(def.inputSchema).strict() },
+      async (args) => safe(() => page(deps, `window.__dj.performance.${name}(${JSON.stringify(args)})`)));
+  }
   mcp.registerTool('status', { description: 'Decks (loaded, playing, position, bpm, rate, volume, keylock, sync, eq), crossfader, recording.', inputSchema: {} }, async () =>
     safe(() => page(deps, 'window.__mcp.state()')),
   );
+  mcp.registerTool('prepare', {
+    description: 'Preview embedded grid, cues and lyric sources by trackId. Pass the preview token for apply, undo or lyrics (source). Unload before grid changes. Changes affect the library only.',
+    inputSchema: { trackId: z.number().int().positive(), op: z.enum(['preview','apply','undo','lyrics']),
+      token: z.string().optional(), source: z.enum(['auto','saved','lrc','kara','tag']).optional() },
+  }, async ({ trackId, ...request }) => safe(() => page(deps, `window.__dj.prepareTrack(${trackId}, ${JSON.stringify(request)})`)));
   mcp.registerTool(
     'library',
     { description: 'ops: search {text?, limit?} (id, artist, title, bpm, key, duration, plays, rating, path) | addFolder {path} (scan a folder into the library and analyze it: BPM/key/beatgrid, needed for sync)', inputSchema: { op: z.enum(['search', 'addFolder']), text: z.string().optional(), limit: z.number().optional(), path: z.string().optional() } },
@@ -196,13 +260,13 @@ function build(deps: McpDeps): McpServer {
         a.op === 'addFolder'
           ? (async () => {
               const summary = await deps.scan(a.path ?? '');
-              await page(deps, 'window.__dj.analysisQueue.enqueueUnanalyzed().then(() => true)');
+              await page(deps, `window.dispatchEvent(new Event('library-prepared')), window.__dj.analysisQueue.enqueueUnanalyzed().then(() => true)`);
               return { scanned: summary, note: 'analysis runs in the background; search shows bpm once done' };
             })()
           : deps
           .query(a.text)
           .slice(0, a.limit ?? 25)
-          .map((t) => ({ id: t.id, artist: t.artist, title: t.title, bpm: +t.bpm.toFixed(2), key: t.key, duration: t.duration, rating: t.rating, path: t.location, plays: t.timesPlayed })),
+          .map((t) => ({ id: t.id, artist: t.artist, title: t.title, bpm: +t.bpm.toFixed(2), key: t.key, duration: t.duration, rating: t.rating, path: t.location, hasStems: !!t.stemPath, plays: t.timesPlayed })),
       ),
   );
   mcp.registerTool(
@@ -212,7 +276,7 @@ function build(deps: McpDeps): McpServer {
       inputSchema: {
         op: z.enum(['load', 'play', 'pause', 'start', 'seek', 'sync', 'syncLock', 'rate', 'volume', 'keylock', 'eq', 'cues', 'cue']),
         cues: z.array(z.object({ n: z.number(), seconds: z.number(), label: z.string().optional() })).optional(),
-        cue: z.number().optional(),
+        cue: z.number().int().min(1).max(36).optional(),
         deck: z.number().int().min(1).max(4),
         trackId: z.number().optional(),
         path: z.string().optional(),
@@ -266,19 +330,19 @@ function build(deps: McpDeps): McpServer {
   mcp.registerTool(
     'mix',
     {
-      description: 'ops: crossfader {value -1 (deck 1) .. 1 (deck 2)} | fade {to, seconds} | transition {from, to, bars?, record?} (phrase-aligned blend: sync, start on the bar, ride the crossfader, swap the bass at the midpoint, stop the old deck; record:true records it; smartFader:true lets MochaMix\'s Smart Fader blend the tempo A->B instead of a classic synced blend; cue:N starts the incoming deck at hotcue N) | set {tracks:[{trackId|path, cue?, cues?}], bars?, playBars?, record?} (quick-mix a planned set: each track starts at its mix-in cue, plays playBars bars, then blends into the next; record:true saves the whole set)',
+      description: 'ops: crossfader {value -1 (deck 1) .. 1 (deck 2)} | fade {to, seconds} | check {from,to,bars?,cue?} (read-only readiness, warnings and deck states) | transition {from, to, bars?, record?} (sync, ride the crossfader, swap the bass at the midpoint, stop the old deck; record:true records it; smartFader:true lets MochaMix\'s Smart Fader blend the tempo A->B instead of a classic synced blend; cue:N starts the incoming deck at hotcue N) | set {tracks:[{trackId|path, cue?, cues?}], bars?, playBars?, record?} (quick-mix a planned set: each track starts at its mix-in cue, plays playBars bars, then blends into the next; record:true saves the whole set)',
       inputSchema: {
-        op: z.enum(['crossfader', 'fade', 'transition', 'set']),
+        op: z.enum(['crossfader', 'fade', 'check', 'transition', 'set']),
         value: z.number().optional(),
         to: z.number().optional(),
         seconds: z.number().optional(),
         from: z.number().optional(),
-        bars: z.number().optional(),
+        bars: z.number().positive().max(128).optional(),
         record: z.boolean().optional(),
         smartFader: z.boolean().optional(),
-        cue: z.number().optional(),
+        cue: z.number().int().min(1).max(36).optional(),
         playBars: z.number().optional(),
-        tracks: z.array(z.object({ trackId: z.number().optional(), path: z.string().optional(), cue: z.number().optional(), cues: z.array(z.object({ n: z.number(), seconds: z.number(), label: z.string().optional() })).optional() })).optional(),
+        tracks: z.array(z.object({ trackId: z.number().optional(), path: z.string().optional(), cue: z.number().int().min(1).max(36).optional(), cues: z.array(z.object({ n: z.number(), seconds: z.number(), label: z.string().optional() })).optional() })).optional(),
       },
     },
     async (a) =>
@@ -287,30 +351,35 @@ function build(deps: McpDeps): McpServer {
         if (a.op === 'fade') return page(deps, `window.__mcp.ramp('[Master]', 'crossfader', window.__dj.bus.get('[Master]', 'crossfader'), ${Number(a.to ?? 0)}, ${Number(a.seconds ?? 8) * 1000}).then(() => window.__mcp.state())`);
         const from = a.from ?? 1;
         const to = (a.to as number | undefined) ?? (from === 1 ? 2 : 1);
+        if (a.op === 'check') return page(deps, `window.__mcp.check(${from}, ${to}, ${a.bars ?? 16}, ${a.cue ?? 0})`);
         if (a.op === 'set') {
           // Quick-mix a planned set: each track starts at its mix-in cue, plays playBars, then
           // blends into the next on the other deck. Returns each transition's state.
           const list = a.tracks ?? [];
           if (list.length < 2) throw new Error('set needs at least 2 tracks');
           const idOf = (t: { trackId?: number; path?: string }) => t.trackId ?? (t.path ? deps.query().find((x) => x.location === t.path)?.id : undefined);
-          const loadInto = async (deck: number, t: { trackId?: number; path?: string; cues?: unknown[] }) => {
+          const loadInto = async (deck: number, t: { trackId?: number; path?: string; cue?: number; cues?: unknown[] }) => {
             const id = idOf(t);
             await page(deps, `window.__mcp.load(${deck}, ${id ?? 'null'}, ${JSON.stringify(id ? null : (t.path ?? null))})`);
             if (t.cues?.length) await page(deps, `window.__mcp.setCues(${deck}, ${JSON.stringify(t.cues)})`);
+            const cues = await page<number[]>(deps, `window.__mcp.deckState(${deck}).cues`);
+            const cue = t.cue;
+            if (cue && !cues.includes(cue)) throw new Error('Requested cue is missing on deck ' + deck);
+            return cue ?? (cues.includes(1) ? 1 : 0);
           };
           const bars = Number(a.bars ?? 16);
           const playBars = Number(a.playBars ?? 32);
           const log: unknown[] = [];
+          const firstCue = await loadInto(1, list[0]!);
           if (a.record) await page(deps, 'window.__mcp.recordStart()');
-          await loadInto(1, list[0]!);
-          await page(deps, `(window.__mcp.set(0, 'crossfader', -1), (() => { try { window.__mcp.jumpCue(1, ${Number(list[0]!.cue ?? 1)}) } catch {} })(), window.__mcp.set(1, 'play', 1))`);
+          await page(deps, `(window.__mcp.set(0, 'crossfader', -1), (${firstCue} && window.__mcp.jumpCue(1, ${firstCue})), window.__mcp.set(1, 'play', 1))`);
           let deck = 1;
           for (let i = 1; i < list.length; i++) {
             const other = deck === 1 ? 2 : 1;
-            await loadInto(other, list[i]!);
+            const cue = await loadInto(other, list[i]!);
             const bpm = await page<number>(deps, `window.__dj.bus.get('[Channel${deck}]', 'bpm') || 124`);
             await new Promise((r) => setTimeout(r, (playBars * 4 * 60000) / bpm));
-            log.push(await page(deps, `window.__mcp.transition(${deck}, ${other}, ${bars}, false, false, ${Number(list[i]!.cue ?? 1)})`));
+            log.push(await page(deps, `window.__mcp.transition(${deck}, ${other}, ${bars}, false, false, ${cue})`));
             deck = other;
           }
           const bpm = await page<number>(deps, `window.__dj.bus.get('[Channel${deck}]', 'bpm') || 124`);
@@ -334,18 +403,24 @@ function build(deps: McpDeps): McpServer {
     'control',
     {
       description:
-        'Generic access to every control on the bus (Mixxx names). ops: get {group, key} | set {group, key, value} | list {group} (keys + values in a group, e.g. "[Channel1]", "[Master]", "[EffectRack1_EffectUnit1]", "[Sampler1]", "[AutoDJ]").',
-      inputSchema: { op: z.enum(['get', 'set', 'list']), group: z.string(), key: z.string().optional(), value: z.number().optional() },
+        'Generic access to every control on the bus (Mixxx names). ops: groups (discover all groups) | describe {group,filter?} (ranges, defaults and current values) | pulse {group,key} | reset {group,key} | get {group, key} | set {group, key, value} | list {group} (keys + values in a group, e.g. "[Channel1]", "[Master]", "[EffectRack1_EffectUnit1]", "[Sampler1]", "[AutoDJ]").',
+      inputSchema: { op: z.enum(['get', 'set', 'list','groups','describe','pulse','reset']), group: z.string().optional(), filter: z.string().optional(), key: z.string().optional(), value: z.number().optional() },
     },
     async (a) =>
       safe(async () => {
+        if (a.op === 'groups') return page(deps, 'Array.from(new Set(window.__dj.bus.registry().map(c=>c.group)))');
+        if (!a.group) throw new Error('group is required');
         const g = JSON.stringify(a.group);
+        if (a.op === 'describe') return page(deps, `window.__dj.bus.registry().filter(c=>c.group===${g} && c.key.toLowerCase().includes(${JSON.stringify(a.filter?.toLowerCase() ?? '')})).map(c=>({...c,value:window.__dj.bus.get(c.group,c.key)}))`);
         if (a.op === 'list')
           return page(deps, `window.__dj.bus.list ? window.__dj.bus.list(${g}) : null`);
         if (!a.key) throw new Error('key is required');
         const k = JSON.stringify(a.key);
         const known = await page<boolean>(deps, `!!window.__dj.bus.registration(${g}, ${k})`);
         if (!known) throw new Error(`unknown control ${a.group},${a.key}`);
+        if (a.op === 'pulse') await page(deps, `window.__mcp.pulse(${g}, ${k})`);
+        if (a.op === 'reset') await page(deps, `window.__dj.bus.reset(${g}, ${k})`);
+        if (a.op === 'set' && a.value === undefined) throw new Error('value is required');
         if (a.op === 'set') await page(deps, `window.__dj.bus.set(${g}, ${k}, ${Number(a.value ?? 0)})`);
         return { group: a.group, key: a.key, value: await page(deps, `window.__dj.bus.get(${g}, ${k})`) };
       }),
@@ -398,10 +473,13 @@ function build(deps: McpDeps): McpServer {
   );
   mcp.registerTool(
     'autodj',
-    { description: 'Auto DJ. ops: queue (list) | add {trackIds} | clear | start | stop | fadeNow | skip', inputSchema: { op: z.enum(['queue', 'add', 'clear', 'start', 'stop', 'fadeNow', 'skip']), trackIds: z.array(z.number()).optional() } },
+    { description: 'Auto DJ. ops: queue (list) | replace {trackIds} | shuffle | add {trackIds} | clear | start | stop | fadeNow | skip', inputSchema: { op: z.enum(['queue', 'replace', 'shuffle', 'add', 'clear', 'start', 'stop', 'fadeNow', 'skip']), trackIds: z.array(z.number()).optional() } },
     async (a) =>
       safe(async () => {
+        if (a.op === 'replace' && !a.trackIds?.length) throw new Error('Supply trackIds or use clear');
         const act: Record<string, string> = {
+          replace: `window.__dj.autodj.setQueue(${JSON.stringify(a.trackIds ?? [])})`,
+          shuffle: 'window.__dj.autodj.shuffle()',
           add: `window.__dj.autodj.add(${JSON.stringify(a.trackIds ?? [])})`,
           clear: 'window.__dj.autodj.setQueue([])',
           start: "window.__dj.bus.set('[AutoDJ]', 'enabled', 1)",
@@ -418,6 +496,13 @@ function build(deps: McpDeps): McpServer {
     { description: 'Phrase-analyze the track on a deck and write Intro / Vocal in / Drop / Break / Outro hot cues into its empty slots. {deck}', inputSchema: { deck: z.number().int().min(1).max(4) } },
     async (a) => safe(() => page(deps, `window.__dj.autoCues(${a.deck - 1})`)),
   );
+  mcp.registerTool('stemStatus', {
+    description: 'Read stem generation progress, waiting, completed and failed track IDs for this session.',
+    inputSchema: {},
+  }, async () => safe(() => page(deps, `(() => {
+    const s = window.__dj.stemQueue.getStatus();
+    return {...s, queued: [...s.queued], done: [...s.done], failed: [...s.failed]};
+  })()`)));
   mcp.registerTool(
     'stems',
     { description: 'Queue stem generation (drums/bass/other/vocals .stem.mp4) for library tracks, on this machine\'s GPU. {trackIds}', inputSchema: { trackIds: z.array(z.number()) } },
@@ -429,11 +514,12 @@ function build(deps: McpDeps): McpServer {
   );
   mcp.registerTool(
     'lists',
-    { description: 'Playlists and crates. ops: list | tracks {playlistId|crateId} | createPlaylist {name, trackIds?} | createCrate {name, trackIds?}', inputSchema: { op: z.enum(['list', 'tracks', 'createPlaylist', 'createCrate']), name: z.string().optional(), playlistId: z.number().optional(), crateId: z.number().optional(), trackIds: z.array(z.number()).optional() } },
+    { description: 'Playlists and crates. ops: history (use session id as playlistId for tracks) | list | tracks {playlistId|crateId} | createPlaylist {name, trackIds?} | createCrate {name, trackIds?}', inputSchema: { op: z.enum(['list', 'history', 'tracks', 'createPlaylist', 'createCrate']), name: z.string().optional(), playlistId: z.number().optional(), crateId: z.number().optional(), trackIds: z.array(z.number()).optional() } },
     async (a) =>
       safe(async () => {
         const db = deps.db();
         const brief = (rows: TrackRow[]) => rows.map((t) => ({ id: t.id, artist: t.artist, title: t.title, bpm: +t.bpm.toFixed(1), key: t.key }));
+        if (a.op === 'history') return db.listHistory();
         if (a.op === 'list') return { playlists: db.listPlaylists(), crates: db.listCrates() };
         if (a.op === 'tracks') return brief(a.crateId != null ? db.crateTracks(a.crateId) : db.playlistTracks(a.playlistId ?? -1));
         if (a.op === 'createPlaylist') {
@@ -475,7 +561,7 @@ function build(deps: McpDeps): McpServer {
           );
         }
         if (a.status == null || a.midino == null || !a.group || !a.key) throw new Error('bind needs status, midino, group, key');
-        const file = (a.file ?? 'agent.custom.midi.xml').replace(/[^\w.\-]/g, '_');
+        const file = (a.file ?? 'agent.custom.midi.xml').replace(/[^\w.-]/g, '_');
         const { readFile: rf, writeFile: wf, mkdir: mk } = await import('node:fs/promises');
         await mk(dir, { recursive: true });
         const path = join(dir, file.endsWith('.midi.xml') ? file : `${file}.midi.xml`);
@@ -506,8 +592,12 @@ function build(deps: McpDeps): McpServer {
 /** Start at http://127.0.0.1:<port>/mcp (default 47820, MOCHAMIX_MCP_PORT). */
 export function startMcpServer(deps: McpDeps, port = Number(process.env.MOCHAMIX_MCP_PORT ?? 47820)): Promise<{ server: Server; url: string }> {
   const server = createServer(async (req, res) => {
-    if (!req.url?.startsWith('/mcp') || req.method !== 'POST') {
-      res.writeHead(req.url?.startsWith('/mcp') ? 405 : 404).end();
+    if (req.url !== '/mcp' || req.method !== 'POST') {
+      res.writeHead(req.url === '/mcp' ? 405 : 404).end();
+      return;
+    }
+    if (!['127.0.0.1:' + port, 'localhost:' + port].includes(req.headers.host ?? '')) {
+      res.writeHead(403).end('invalid host');
       return;
     }
     const origin = req.headers.origin;
@@ -516,7 +606,15 @@ export function startMcpServer(deps: McpDeps, port = Number(process.env.MOCHAMIX
       return;
     }
     const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c as Buffer);
+    let size = 0;
+    for await (const c of req) {
+      size += c.length;
+      if (size > 1024 * 1024) {
+        res.writeHead(413).end();
+        return;
+      }
+      chunks.push(c as Buffer);
+    }
     let body: unknown;
     try {
       body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -524,7 +622,7 @@ export function startMcpServer(deps: McpDeps, port = Number(process.env.MOCHAMIX
       res.writeHead(400).end('bad json');
       return;
     }
-    const mcp = build(deps);
+    const mcp = build({ ...deps, running: () => server.listening });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {
       void transport.close();

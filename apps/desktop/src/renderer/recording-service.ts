@@ -1,3 +1,4 @@
+import {splitPcm} from './splits.js'
 /**
  * RecordingService — renderer-side recording: taps the engine's master bus with
  * the codec Recorder (the sidechain worklet → SAB ring → WAV), and saves the
@@ -17,6 +18,10 @@ const CUE_FILE_TYPE: Record<RecordingFileFormat, string> = { wav: 'WAVE', flac: 
 
 export class RecordingService {
   private recorder: Recorder | null = null;
+  source='master'
+  split=false
+  private input?:AudioNode
+  private sink?:AudioNode
   private recording = false;
   private startedAt = 0;
   private tracklist: MixTrack[] = [];
@@ -78,8 +83,12 @@ export class RecordingService {
       const node = await this.recorder.init();
       // Tap the master bus: master → recorder (pass-through). The recorder's
       // output is a dead-end sink (not connected onward) — it only captures.
-      buses.master.connect(node);
+      this.sink=node;
     }
+    const tap=this.source==='master'?buses.master:this.engine.inputs?.tap(this.source,true)
+    if(!tap||!this.sink)throw Error('Select a recording input')
+    if(this.input)this.input.disconnect(this.sink)
+    tap.connect(this.sink);this.input=tap
     this.recorder.start();
     this.recording = true;
     this.startedAt = performance.now();
@@ -122,7 +131,12 @@ export class RecordingService {
           tracks: this.tracklist,
         })
       : undefined;
-    return window.dj.saveRecording(bytes, ext, cue);
+    const path=await window.dj.saveRecording(bytes, ext, cue)
+    if(path&&this.split&&this.tracklist.length>1){
+      const parts=splitPcm(result.wav,this.tracklist.slice(1).map(t=>t.startSec))
+      for(const part of parts)if(!await window.dj.saveRecording(part,'wav'))break
+    }
+    return path
   }
 
   dispose(): void {

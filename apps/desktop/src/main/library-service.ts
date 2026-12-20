@@ -6,11 +6,14 @@
  * It runs in the main process (Node) because better-sqlite3 + fs live there.
  */
 
-import { readdir, stat, access, readFile } from 'node:fs/promises';
+import { readdir, stat, access } from 'node:fs/promises';
 import { join, extname, basename, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
+import {importInterop} from './drive-library.js';
+import {seratoTags} from './serato-tags.js';
 import { parseFile } from 'music-metadata';
-import { parseLrc, looksLikeLrc, type Lyrics } from '../shared/lyrics.js';
+import { Preparation } from './preparation.js';
+import type { Lyrics } from '../shared/lyrics.js';
 import { LibraryDb, type TrackRow, type QueryOptions, type CueType } from '@dj/db';
 import type { StoredCue } from '../shared/ipc.js';
 
@@ -52,9 +55,12 @@ export interface ScanProgress {
 
 export class LibraryService {
   readonly db: LibraryDb;
+  scanSampleRate = 48000;
+  readonly preparation: Preparation;
 
   constructor(dbPath: string) {
     this.db = new LibraryDb(dbPath);
+    this.preparation = new Preparation(this.db);
   }
 
   query(opts: QueryOptions): TrackRow[] {
@@ -246,7 +252,7 @@ export class LibraryService {
    * existing-paths set, so we avoid an O(n) per-file library scan here). Returns true
    * if newly added.
    */
-  private async addFile(path: string, wasNew = true): Promise<boolean> {
+  async addFile(path: string, wasNew = true): Promise<boolean> {
     try {
       const meta = await parseFile(path, { duration: true, skipCovers: true });
       const st = await stat(path);
@@ -258,7 +264,8 @@ export class LibraryService {
         directory: dirname(path),
         filesize: st.size,
         artist: common.artist ?? null,
-        title: common.title ?? (isStemFile(path) ? stemBaseName(path) : basename(path, extname(path))),
+        title:
+          common.title ?? (isStemFile(path) ? stemBaseName(path) : basename(path, extname(path))),
         album: common.album ?? null,
         albumArtist: common.albumartist ?? null,
         genre: common.genre?.[0] ?? null,
@@ -271,6 +278,18 @@ export class LibraryService {
         channels: fmt.numberOfChannels ?? null,
         filetype: extname(path).slice(1).toLowerCase(),
       });
+      if(meta.common.replaygain_track_gain)this.db.setSetting("gain:"+trackId,JSON.stringify({db:meta.common.replaygain_track_gain.dB,peak:meta.common.replaygain_track_peak?.ratio}));
+      const embedded = seratoTags(path, Object.values(meta.native).flat());
+      const existing =
+        embedded.bpm || embedded.color != null ? this.db.getTrack(trackId) : undefined;
+      if (existing?.bpm) {
+        delete embedded.bpm;
+        delete embedded.firstBeatSec;
+      }
+      if (existing?.color != null) delete embedded.color;
+      if (embedded.cues.length && this.db.getCues(trackId).length) embedded.cues = [];
+      if (embedded.cues.length || embedded.bpm || embedded.color != null)
+        importInterop(this.db, { tracks: [embedded], playlists: [] }, this.scanSampleRate);
       // a stems-only track plays from its own stems
       if (isStemFile(path)) this.db.setStems(trackId, { stemPath: path });
       // If a <base>.stem.mp4 already sits next to this track, link it now so playback
@@ -326,56 +345,12 @@ export class LibraryService {
     return this.db.getDownbeats(trackId);
   }
 
-  /**
-   * A track's synced lyrics: stored ones, else (first time) a `.lrc` next to the file,
-   * else synced / LRC lyrics embedded in its tags. The lookup result is stored (including
-   * "none") so it runs once per track. Plain unsynced lyrics are not used: without times
-   * they cannot follow the music.
-   */
-  async lyrics(trackId: number): Promise<Lyrics | null> {
-    const stored = this.db.getLyrics(trackId);
-    if (stored !== null) return stored ? (JSON.parse(stored) as Lyrics) : null;
-    const path = this.db.getTrack(trackId)?.location;
-    let found: Lyrics | null = null;
-    if (path) {
-      const base = join(dirname(path), basename(path, extname(path)).replace(/\.stem$/i, ''));
-      for (const ext of ['.lrc', '.LRC']) {
-        try {
-          const lines = parseLrc(await readFile(base + ext, 'utf8'));
-          if (lines.length) {
-            found = { source: 'lrc', lines };
-            break;
-          }
-        } catch {
-          /* no sidecar */
-        }
-      }
-      if (!found) {
-        try {
-          const meta = await parseFile(path, { skipCovers: true });
-          for (const tag of meta.common.lyrics ?? []) {
-            const synced = (tag.syncText ?? []).filter((x) => x.timestamp != null);
-            if (synced.length) {
-              found = { source: 'tag', lines: synced.map((x) => ({ t: x.timestamp! / 1000, text: x.text.trim() })) };
-              break;
-            }
-            if (tag.text && looksLikeLrc(tag.text)) {
-              found = { source: 'tag', lines: parseLrc(tag.text) };
-              break;
-            }
-          }
-        } catch {
-          /* unreadable tags */
-        }
-      }
-    }
-    this.db.setLyrics(trackId, found ? JSON.stringify(found) : '');
-    return found;
+  lyrics(id: number): Promise<Lyrics | null> {
+    return this.preparation.lyrics(id);
   }
 
-  /** Store lyrics (e.g. lines imported from loukai); null clears them so the next lookup re-runs. */
-  setLyrics(trackId: number, l: Lyrics | null): void {
-    this.db.setLyrics(trackId, l ? JSON.stringify(l) : '');
+  setLyrics(id: number, lyrics: Lyrics | null): void {
+    this.preparation.setLyrics(id, lyrics);
   }
 
   getCues(trackId: number): StoredCue[] {

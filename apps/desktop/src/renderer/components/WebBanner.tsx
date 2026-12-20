@@ -1,9 +1,4 @@
-/**
- * WebBanner — shown ONLY in the web demo build (window.__DJ_WEB__). A slim bar that (1)
- * upsells the full desktop app, and (2) warns when WebGPU is unavailable (stem separation
- * needs it), linking the help page. Hidden entirely in the Electron app.
- */
-
+/** Session storage and GPU availability in the web build's status bar. */
 import { useState } from 'react';
 
 const IS_WEB = (window as unknown as { __DJ_WEB__?: boolean }).__DJ_WEB__ === true;
@@ -17,20 +12,18 @@ export function WebBanner(): React.JSX.Element | null {
     <div className="web-banner">
       {!HAS_WEBGPU && (
         <span className="web-banner-warn">
-          ⚠ Your browser doesn&apos;t have WebGPU, so live stem separation is off (the bundled
-          demo songs still work).{' '}
+          Stem separation needs WebGPU.{' '}
           <a href="https://mochamix.org/webgpu" target="_blank" rel="noopener">
-            How to enable it
+            Setup
           </a>
           .
         </span>
       )}
       <span className="web-banner-msg">
-        This is the in-browser demo. For your full library, folder scanning, and saved
-        playlists, install the app: <code>npx mochamix-app</code>
+        Web session · Library and playlists clear on reload.
       </span>
       <a className="web-banner-cta" href="https://mochamix.org/download.html" target="_blank" rel="noopener">
-        Get the app
+        Desktop app ↗
       </a>
       <button className="web-banner-x" onClick={() => setDismissed(true)} aria-label="Dismiss">
         ✕

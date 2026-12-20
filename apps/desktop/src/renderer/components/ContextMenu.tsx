@@ -4,7 +4,7 @@
  * after an action. Supports nested submenus and separators.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 
 export interface MenuItem {
   /** Visible text. Omit only for a separator. */
@@ -94,15 +94,27 @@ export function ContextMenu({
     };
   }, [state, onClose]);
 
+  // Library actions and font scaling change the actual menu height.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!state || !el) return;
+    const place = () => {
+      const margin = 8;
+      const fit = (anchor: number, space: number) => Math.max(margin, Math.min(anchor, space - margin));
+      el.style.left = fit(state.x, window.innerWidth - el.offsetWidth) + 'px';
+      el.style.top = fit(state.y, window.innerHeight - el.offsetHeight) + 'px';
+      el.style.maxHeight = `calc(100vh - ${2 * margin}px)`;
+      el.style.overflowY = el.scrollHeight > window.innerHeight - 2 * margin ? 'auto' : 'visible';
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [state]);
+
   if (!state) return null;
 
-  // keep the menu on-screen (flip near the right/bottom edges)
-  const MENU_W = 220;
-  const x = Math.min(state.x, window.innerWidth - MENU_W - 8);
-  const y = Math.min(state.y, window.innerHeight - 320);
-
   return (
-    <div ref={ref} className="ctx-root" style={{ left: x, top: y }}>
+    <div ref={ref} className="ctx-root">
       <MenuList items={state.items} onClose={onClose} />
     </div>
   );

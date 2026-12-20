@@ -99,7 +99,15 @@ export class DeckPlayback {
   }
 
   /** Drop all stem state so the deck plays a single source (the primary `wasm`). */
+  private preview?:{ready:Int32Array,pcm:Float32Array[],rate:number}
+  progressive(buffer:SharedArrayBuffer,rate:number){
+    if(!this.track||this.stemResamplers.length)return
+    const n=(buffer.byteLength-12)/32
+    this.preview={ready:new Int32Array(buffer,0,3),pcm:Array.from({length:8},(_,i)=>new Float32Array(buffer,12+4*i*n,n)),rate:rate/this.track.sampleRate}
+    this.stemGains=[1,1,1,1]
+  }
   private clearStems(): void {
+    this.preview=undefined
     this.stemResamplers = [];
     this.stemGains = [];
     this.stemPitch = [];
@@ -118,7 +126,7 @@ export class DeckPlayback {
     if (stems.length === 0) {
       return;
     }
-    const first = stems[0]!;
+    this.preview=undefined;const first = stems[0]!;
     // Drive shared playback state off the first stem (they're frame-aligned).
     this.track = first;
     this.position = 0;
@@ -176,7 +184,7 @@ export class DeckPlayback {
   }
 
   hasStems(): boolean {
-    return this.stemResamplers.length > 0;
+    return !!this.preview || this.stemResamplers.length > 0;
   }
 
   eject(): void {
@@ -286,7 +294,7 @@ export class DeckPlayback {
 
   /** True when the scaler must run (keylock on, OR a non-zero key shift). */
   private usesScaler(): boolean {
-    return (this.keylock || this.pitchSemitones !== 0) && this.keylockScaler !== null;
+    return (this.keylock || this.pitchSemitones !== 0) && this.keylockScaler?.ready === true;
   }
 
   /** Pitch ratio for the scaler: 2^(semitones/12). 1.0 when no shift. */
@@ -357,6 +365,29 @@ export class DeckPlayback {
       loopEnd: this.loopEnd,
       seamFade: DeckPlayback.SEAM_FADE,
     });
+    // Keep the original master at unity. Apply only the gain delta for each
+    // completed stem before keylock, leaving unprocessed regions untouched.
+    const live=this.preview
+    if(live){
+      const ready=Atomics.load(live.ready,0),pivot=Atomics.load(live.ready,1),tail=Atomics.load(live.ready,2)
+      for(let stem=0;stem<4;stem++){
+        const diff=this.stemGains[stem]!-1
+        if(!diff)continue
+        const l=live.pcm[2*stem]!,r=live.pcm[2*stem+1]!
+        let f=this.position
+        for(let i=0;i<res.produced;i++,f+=resampleRatio){
+          if(this.loopEnabled&&this.loopEnd>this.loopStart){
+            if(resampleRatio>0&&f>=this.loopEnd)f-=this.loopEnd-this.loopStart
+            if(resampleRatio<0&&f<this.loopStart)f+=this.loopEnd-this.loopStart
+          }
+          const at=f*live.rate,k=Math.floor(at),p=at-k
+          const limit=k>=pivot&&tail?tail:ready;if(k<0||k+1>=limit)continue
+          const gain=diff*Math.min(1,(limit-k)/256,pivot>ready&&k>=pivot?(k-pivot)/256:1)
+          outL[i]=outL[i]!+gain*(l[k]!*(1-p)+l[k+1]!*p)
+          if(outL!==outR)outR[i]=outR[i]!+gain*(r[k]!*(1-p)+r[k+1]!*p)
+        }
+      }
+    }
     this.position = res.newPosition;
     // Fan a mono-as-stereo output to any further channels (rare; ≤2 here).
     for (let c = 2; c < outputs.length; c++) {
@@ -457,6 +488,7 @@ export class DeckPlayback {
 
     // Linear varispeed path.
     const produced = this.pullResampled(outputs, numFrames, this.baseRate * speed);
+    this.scalerCursor = this.position;
     // Zero the tail if we ran off the end.
     for (let c = 0; c < outChannels; c++) {
       outputs[c]!.fill(0, produced, numFrames);
@@ -519,6 +551,8 @@ export class DeckPlayback {
           this.stemScalers[i] = s;
           this.stemScalerCursor[i] = this.position;
         }
+      }
+      if (stemScaling && this.stemScalers[i]?.ready) {
         const scaler = this.stemScalers[i]!;
         // tempo = speed (locked), pitch = 2^(semi/12) (1.0 when only keylock, no shift).
         scaler.setRatios(speed, shift === 0 ? 1 : Math.pow(2, shift / 12));

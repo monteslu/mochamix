@@ -69,6 +69,7 @@ export interface GenerateProgress {
 }
 
 export interface GenerateOpts {
+  live?:SharedArrayBuffer;
   model?: SeparateOpts['model'];
   assetBase?: string;
   /** Track tags written into the .stem.mp4. */
@@ -100,7 +101,7 @@ export async function generateStems(
     model: opts.model,
     assetBase: opts.assetBase,
     sampleRate,
-    gentle: opts.gentle,
+    live:opts.live, gentle: opts.gentle,
     onLog: log,
     onProgress: (per) => {
       // average the per-stem fractions into the separation share of the bar

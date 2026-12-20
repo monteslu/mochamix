@@ -8,16 +8,19 @@ import electron = require('electron');
 import type { DjApi } from '../shared/ipc.js';
 
 const api: DjApi = {
+  booth: (command)=>electron.ipcRenderer.invoke("booth",command),
   openTrack: () => electron.ipcRenderer.invoke('dialog:openTrack'),
   readTrack: (path: string) => electron.ipcRenderer.invoke('track:read', path),
 
   libraryQuery: (q) => electron.ipcRenderer.invoke('library:query', q),
   libraryCount: (search) => electron.ipcRenderer.invoke('library:count', search),
+  librarySetSampleRate: (rate: number) => electron.ipcRenderer.send('library:sampleRate', rate),
   libraryScan: () => electron.ipcRenderer.invoke('library:scan'),
   librarySync: () => electron.ipcRenderer.invoke('library:sync'),
   libraryDirectories: () => electron.ipcRenderer.invoke('library:directories'),
   libraryAddDirectory: () => electron.ipcRenderer.invoke('library:addDirectory'),
   libraryRemoveDirectory: (dir) => electron.ipcRenderer.invoke('library:removeDirectory', dir),
+  mcpSettings: (change) => electron.ipcRenderer.invoke('mcp:settings', change),
   settingsGet: (key) => electron.ipcRenderer.invoke('settings:get', key),
   settingsSet: (key, value) => electron.ipcRenderer.invoke('settings:set', key, value),
   // Visual displays: open a popup display window; producer sends frames; display receives.
@@ -83,6 +86,7 @@ const api: DjApi = {
   libraryCratesForTrack: (t) => electron.ipcRenderer.invoke('library:cratesForTrack', t),
   libraryHistory: () => electron.ipcRenderer.invoke('library:history'),
   drivesList: () => electron.ipcRenderer.invoke('drives:list'),
+  prepareTrack: (id, rate, request) => electron.ipcRenderer.invoke('library:prepare', id, rate, request),
   libraryLyrics: (id) => electron.ipcRenderer.invoke('library:lyrics', id),
   librarySetLyrics: (id, l) => electron.ipcRenderer.invoke('library:setLyrics', id, l),
   linkEnable: (on, bpm) => electron.ipcRenderer.invoke('link:enable', on, bpm),

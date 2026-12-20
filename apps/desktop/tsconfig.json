@@ -9,6 +9,7 @@
     "composite": false,
     "noEmit": true,
     "paths": {
+      "@dj/db/suggest": ["../../packages/db/dist/suggest.d.ts"],
       // These packages vendor untyped JS (stem-mp4) / untyped deps (rawr); their own
       // tsconfig (allowJs + ambient d.ts) handles that. From here, resolve them to
       // their BUILT declarations so this strict typecheck doesn't re-check the vendor
@@ -18,6 +19,7 @@
     }
   },
   "references": [
+    { "path": "../../packages/interop" },
     { "path": "../../packages/control-bus" },
     { "path": "../../packages/audio-engine" },
     { "path": "../../packages/codec" },

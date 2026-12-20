@@ -52,6 +52,7 @@ export class SamplerBank {
   private readonly offs: Array<() => void> = [];
   private timer: ReturnType<typeof setInterval>;
 
+  tap(index:number){return this.slots[index]?.gain}
   constructor(private readonly deps: SamplerBankDeps) {
     const { ctx, bus } = deps;
     for (let n = 1; n <= NUM_SAMPLERS; n++) {

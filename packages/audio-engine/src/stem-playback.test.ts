@@ -188,3 +188,18 @@ describe('Stem FX send', () => {
     expect(send[0]![0]).toBe(0);
   });
 });
+it('uses only published separation and keeps playback position',()=>{
+ const pb=new DeckPlayback(ENGINE_SR)
+ pb.loadTrack(dcStem(.5))
+ const b=new SharedArrayBuffer(12+32*ENGINE_SR)
+ new Float32Array(b,12).fill(.125)
+ pb.progressive(b,ENGINE_SR)
+ pb.setStemGain(3,0)
+ expect(firstSample(pb)).toBeCloseTo(.5)
+ Atomics.store(new Int32Array(b,0,1),0,1024)
+ expect(firstSample(pb)).toBeCloseTo(.375)
+ for(let i=0;i<7;i++)firstSample(pb)
+ expect(firstSample(pb)).toBeCloseTo(.5)
+ pb.loadTrack(dcStem(.2))
+ expect(pb.hasStems()).toBe(false)
+})

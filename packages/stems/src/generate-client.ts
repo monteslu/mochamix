@@ -17,12 +17,12 @@ interface StemsWorkerPeer {
       left: ArrayBuffer,
       right: ArrayBuffer,
       sampleRate: number,
-      opts: { model?: 'htdemucs' | 'htdemucs_ft'; assetBase?: string; title?: string; gentle?: boolean },
+      opts: { live?:SharedArrayBuffer; model?: 'htdemucs' | 'htdemucs_ft'; assetBase?: string; title?: string; gentle?: boolean },
     ) => Promise<ArrayBuffer>;
     generateFromFile: (
       fileBuf: ArrayBuffer,
       fileName: string,
-      opts: { model?: 'htdemucs' | 'htdemucs_ft'; assetBase?: string; title?: string; gentle?: boolean },
+      opts: { live?:SharedArrayBuffer; model?: 'htdemucs' | 'htdemucs_ft'; assetBase?: string; title?: string; gentle?: boolean },
     ) => Promise<ArrayBuffer>;
   };
   notifications: {
@@ -31,6 +31,7 @@ interface StemsWorkerPeer {
 }
 
 export interface GenerateInWorkerOpts {
+  live?:SharedArrayBuffer;
   model?: 'htdemucs' | 'htdemucs_ft';
   assetBase?: string;
   title?: string;
@@ -60,7 +61,7 @@ export async function generateStemsInWorker(
       model: opts.model,
       assetBase: opts.assetBase,
       title: opts.title,
-      gentle: opts.gentle,
+      live:opts.live, gentle: opts.gentle,
     });
     return new Uint8Array(result);
   } finally {
@@ -86,7 +87,7 @@ export async function generateStemsFromFileInWorker(
       model: opts.model,
       assetBase: opts.assetBase,
       title: opts.title,
-      gentle: opts.gentle,
+      live:opts.live, gentle: opts.gentle,
     });
     return new Uint8Array(result);
   } finally {

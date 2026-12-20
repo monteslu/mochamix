@@ -46,3 +46,5 @@ export {
   OPEN_LIBRARY_VERSION,
   type OpenLibraryFile,
 } from './open-library.js';
+export { parseVirtualDj } from './virtualdj.js';
+export {rhythmDb} from './rhythm.js'

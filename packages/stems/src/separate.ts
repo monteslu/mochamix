@@ -1,3 +1,4 @@
+import {progressive} from './progressive.js'
 /**
  * WebGPU Demucs stem separation. Loads onnxruntime-web from the same-origin
  * /webgpu-assets/ server (it fetches its own .wasm at runtime) and runs the
@@ -28,6 +29,7 @@ export interface StemChannels {
 export type SeparatedStems = Record<StemName, StemChannels>;
 
 export interface SeparateOpts {
+  live?:SharedArrayBuffer;
   /** 'htdemucs' (single, fast) | 'htdemucs_ft' (4-model ensemble, best). */
   model?: 'htdemucs' | 'htdemucs_ft';
   /** Per-stem progress 0..1, keyed by stem name. */
@@ -169,7 +171,7 @@ export async function separateStems(
     // to WASM (a CPU run on the main thread is exactly what causes the stutter).
     sessionOptions: { executionProviders: [{ name: 'webgpu', forceCpuNodeNames: FP16_CPU_NODES }] },
     gentle: opts.gentle ?? false,
-    onProgress: ({ progress }) =>
+    onProgress: ({ progress }) => !opts.live &&
       onProgress(STEMS.reduce((a, s) => ({ ...a, [s]: progress || 0 }), {})),
     onLog: (phase, m) => onLog(`[demucs:${phase}] ${m}`),
   });
@@ -183,7 +185,7 @@ export async function separateStems(
 
   onLog('separating - htdemucs …');
   const t0 = performance.now();
-  const stems: SeparatedStems = await proc.separate(left, right);
+  const stems: SeparatedStems =opts.live?await progressive(left,right,sampleRate,opts.live,(l,r)=>proc.separate(l,r),progress=>onProgress(Object.fromEntries(STEMS.map(n=>[n,progress])))):await proc.separate(left, right);
   const sec = (performance.now() - t0) / 1000;
   const audioSec = left.length / sampleRate;
   const rtf = audioSec / sec; // >1 = faster than realtime

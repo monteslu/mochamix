@@ -1,3 +1,9 @@
+import {issues} from '../shared/library-files.js'
+import type {InteropLibrary} from '@dj/interop'
+import {endLights,endStream} from './live-output.js'
+import {booth,closeBooth} from './booth.js';
+const boothWindows=new Set<number>();
+import {readSqliteLibrary} from './sqlite-library.js';
 /**
  * Electron main process — the CoreServices-equivalent (03-architecture.md §3).
  *
@@ -16,7 +22,7 @@
  */
 
 import { app, BrowserWindow, ipcMain, dialog, protocol, net } from 'electron';
-import { startMcpServer } from './mcp-server.js';
+import { manageMcp } from './mcp-settings.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readFile, writeFile, mkdir, access, readdir, rm } from 'node:fs/promises';
 import { existsSync, cpSync, renameSync, writeFileSync, statSync, createReadStream } from 'node:fs';
@@ -351,6 +357,7 @@ function createWindow(): BrowserWindow {
     load();
   }
 
+  const id=win.webContents.id;boothWindows.add(id);win.on("closed",()=>{boothWindows.delete(id);closeBooth();endLights();endStream()})
   return win;
 }
 
@@ -698,7 +705,7 @@ ipcMain.handle('library:relinkFolder', async () => {
   let relinked = 0;
   const walk = async (dir: string, depth: number): Promise<void> => {
     if (depth > 12 || !want.size) return;
-    let entries: import('node:fs').Dirent[] = [];
+    let entries: import('node:fs').Dirent[];
     try {
       entries = await readdir(dir, { withFileTypes: true });
     } catch {
@@ -718,19 +725,27 @@ ipcMain.handle('library:relinkFolder', async () => {
   await walk(r.filePaths[0], 0);
   return { relinked, stillMissing: missing.length - relinked };
 });
+async function reviewTransfer(lib:InteropLibrary,rate:number){
+ const db=getLibrary().db,byPath=new Map(db.queryTracks().map(t=>[t.location,t.id]))
+ const notes=issues(lib,rate,path=>{const id=byPath.get(path);return id?{cues:db.getCues(id).length>0,grid:!!db.getSetting('grid:'+id)}:undefined})
+ if(!notes.length)return true
+ const result=await dialog.showMessageBox({type:'question',message:'Review '+notes.length+' transfer notes before importing',detail:notes.slice(0,14).join('\n')+(notes.length>14?'\n… and '+(notes.length-14)+' more':''),buttons:['Cancel','Import'],cancelId:0,defaultId:0})
+ return result.response===1
+}
 ipcMain.handle('library:importFile', async (_e, sampleRate: number) => {
   const r = await dialog.showOpenDialog({
     title: 'Import a DJ library or playlist',
     properties: ['openFile', 'multiSelections'],
     filters: [
-      { name: 'DJ libraries & playlists', extensions: ['xml', 'nml', 'm3u', 'm3u8', 'csv', 'crate', 'json'] },
+      { name: 'DJ libraries & playlists', extensions: ['xml', 'nml', 'm3u', 'm3u8', 'csv', 'crate', 'json', 'db', 'sqlite', 'sqlite3'] },
       { name: 'All files', extensions: ['*'] },
     ],
   });
   if (r.canceled || !r.filePaths.length) return null;
   const total = { tracks: 0, cues: 0, playlists: 0 };
   for (const p of r.filePaths) {
-    const lib = parseLibraryFile(basename(p), new Uint8Array(await readFile(p)), dirname(p));
+    const lib = /\.(db|sqlite3?)$/i.test(p) ? await readSqliteLibrary(p) : parseLibraryFile(basename(p), new Uint8Array(await readFile(p)), dirname(p));
+    if(!await reviewTransfer(lib,sampleRate||48000))continue
     const s = importInterop(getLibrary().db, lib, sampleRate || 48000);
     total.tracks += s.tracks;
     total.cues += s.cues;
@@ -757,6 +772,7 @@ ipcMain.handle('drives:import', async (_e, root: string, sampleRate: number) => 
   const drive = driveWatcher.drives.find((d) => d.root === root);
   if (!drive) throw new Error(`no DJ drive mounted at ${root}`);
   const lib = await readDriveLibrary(drive);
+  if(!await reviewTransfer(lib,sampleRate||48000))return {tracks:0,cues:0,playlists:0}
   return importInterop(getLibrary().db, lib, sampleRate || 48000, drive.name);
 });
 ipcMain.handle('library:updateTrack', (_e, id: number, patch: TrackMetadataPatch) =>
@@ -779,6 +795,8 @@ ipcMain.handle(
 );
 ipcMain.handle('library:waveform', (_e, id: number) => getLibrary().getWaveform(id));
 ipcMain.handle('library:downbeats', (_e, id: number) => getLibrary().getDownbeats(id));
+ipcMain.handle('library:prepare', (_e, id: number, rate: number, request: import('../shared/preparation.js').Request) =>
+  getLibrary().preparation.run(id, rate, request));
 ipcMain.handle('library:lyrics', (_e, id: number) => getLibrary().lyrics(id));
 ipcMain.handle('library:setLyrics', (_e, id: number, l: Lyrics | null) => getLibrary().setLyrics(id, l));
 ipcMain.handle('library:getCues', (_e, id: number) => getLibrary().getCues(id));
@@ -797,7 +815,7 @@ ipcMain.handle('library:stemless', (_e, limit?: number) => getLibrary().db.steml
 // original track, and link it so playback prefers the 4 separable stems. Returns the
 // written path. The original file is never touched.
 ipcMain.handle('stems:save', async (_e, id: number, data: ArrayBuffer) => {
-  const track = getLibrary().query({}).find((t) => t.id === id);
+  const track = getLibrary().getTrack(id);
   if (!track) return null;
   const base = basename(track.location, extname(track.location));
   const stemPath = join(dirname(track.location), `${base}.stem.mp4`);
@@ -814,7 +832,7 @@ ipcMain.handle('track:cover', (_e, path: string) => getLibrary().getCover(path))
 // IPC: save a recording (WAV ArrayBuffer) to disk. Defaults to a Recordings
 // folder with a timestamped name; offers a Save dialog.
 ipcMain.handle('recording:save', async (_e, bytes: ArrayBuffer, ext = 'wav', cueSheet?: string) => {
-  const safeExt = /^(wav|flac|mp3|m4a|ogg)$/.test(ext) ? ext : 'wav';
+  const safeExt = /^(wav|flac|mp3|m4a|ogg|webm)$/.test(ext) ? ext : 'wav';
   const recDir = join(app.getPath('music'), 'MochaMix Recordings');
   await mkdir(recDir, { recursive: true }).catch(() => {});
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -828,6 +846,7 @@ ipcMain.handle('recording:save', async (_e, bytes: ArrayBuffer, ext = 'wav', cue
     return null;
   }
   await writeFile(result.filePath, Buffer.from(bytes));
+  if (safeExt!=="webm" && getLibrary().db.getSetting("archiveMix")==="1") await getLibrary().addFile(result.filePath);
   if (cueSheet) {
     const cuePath = result.filePath.replace(/\.[^./\\]+$/, '') + '.cue';
     await writeFile(cuePath, cueSheet.replace('__FILE__', basename(result.filePath)), 'utf8');
@@ -835,7 +854,7 @@ ipcMain.handle('recording:save', async (_e, bytes: ArrayBuffer, ext = 'wav', cue
   return result.filePath;
 });
 ipcMain.handle('library:readTrackById', async (_e, id: number, preferOriginal?: boolean) => {
-  const track = getLibrary().query({}).find((t) => t.id === id);
+  const track = getLibrary().getTrack(id);
   if (!track) {
     return null;
   }
@@ -899,12 +918,16 @@ ipcMain.handle('library:readTrackById', async (_e, id: number, preferOriginal?: 
       album: track.album ?? undefined,
       key: track.key ?? undefined,
       bpm: track.bpm ?? undefined,
+      ...getLibrary().preparation.deckFlags(id),
       firstBeatFrame: track.firstBeatFrame ?? undefined, // grid phase → correct beat align
     },
   };
 });
 
 // IPC: pick a folder + scan it, streaming progress back to the renderer.
+ipcMain.on('library:sampleRate', (_e, rate: number) => {
+  if (Number.isInteger(rate) && rate >= 8000 && rate <= 384000) getLibrary().scanSampleRate = rate;
+});
 ipcMain.handle('library:scan', async (e) => {
   const result = await dialog.showOpenDialog({
     title: 'Add music folder',
@@ -959,10 +982,10 @@ app.whenReady().then(() => {
   driveWatcher.start();
 
   // MCP server (agents can DJ: load, sync, mix, record). Localhost only.
-  void startMcpServer({
+  const mcpSettings = manageMcp({
     window: () => (mainWin.isDestroyed() ? null : mainWin),
     query: (search) => getLibrary().query(search ? { search } : {}),
-    recordingsDir: () => join(app.getPath('music'), 'MochaMix Recordings'),
+    recordingsDir: () => join(app.getPath(HEADLESS ? 'userData' : 'music'), 'MochaMix Recordings'),
     db: () => getLibrary().db,
     userMappingsDir: () => userControllersDir(),
     // Progress goes to the window like a UI scan, so the library view refreshes when an
@@ -973,9 +996,11 @@ app.whenReady().then(() => {
       send({ scanned: 0, added: 0, current: 'done' });
       return r;
     },
-  })
-    .then(({ url }) => console.log(`[mcp] MochaMix MCP at ${url}`))
-    .catch((e: Error) => console.warn(`[mcp] not started: ${e.message}`));
+  });
+  ipcMain.handle('mcp:settings', (event, change) => {
+    if (event.sender !== mainWin.webContents) throw new Error('Only the main window can configure MCP');
+    return mcpSettings(change);
+  });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -990,3 +1015,8 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => {
   app.quit();
 });
+ipcMain.handle('booth',(e,c)=>{
+ if(!boothWindows.has(e.sender.id)||e.senderFrame!==e.sender.mainFrame)throw Error('Main window required')
+ return booth(getLibrary().db,c)
+})
+app.on('will-quit',closeBooth)

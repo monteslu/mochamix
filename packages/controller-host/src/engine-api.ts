@@ -162,7 +162,7 @@ export class EngineApi {
   // --- Timers ---------------------------------------------------------------
 
   beginTimer(intervalMs: number, callback: () => void, oneShot = false): number {
-    const ms = Math.max(20, intervalMs); // Mixxx enforces a 20ms minimum
+    const ms = Number.isFinite(intervalMs) ? Math.max(20, intervalMs) : 20; // Mixxx enforces a 20ms minimum
     const id = this.nextTimerId++;
     // A timer callback that throws must NOT crash the host. Mixxx mapping LED-refresh
     // timers can throw transiently (e.g. setLED touching a component before it's

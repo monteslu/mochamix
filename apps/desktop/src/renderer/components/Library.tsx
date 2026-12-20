@@ -150,7 +150,7 @@ const DEMO_TRACKS: LibTrack[] = (
 
 export function Library(): React.JSX.Element {
   const { engine, bus, analysis, analysisQueue, stemQueue, stemThumbnails, started, start, autodj } = useDj();
-  const [autodjCount, setAutodjCount] = useState(autodj.queue.length);
+  const [, refreshAutoDj] = useState(0);
   const autodjOn = useControlValue(AUTODJ, AutoDjKeys.enabled);
   const autodjMode = useControlValue(AUTODJ, AutoDjKeys.mode);
   const autodjTime = useControlValue(AUTODJ, AutoDjKeys.transition);
@@ -324,10 +324,15 @@ export function Library(): React.JSX.Element {
 
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
+  useEffect(() => {
+    const reload = () => void refreshRef.current();
+    window.addEventListener('library-prepared', reload);
+    return () => window.removeEventListener('library-prepared', reload);
+  }, []);
   useEffect(
     () =>
       autodj.onChange(() => {
-        setAutodjCount(autodj.queue.length);
+        refreshAutoDj(n => n+1);
         if (view.kind === 'autodj') void refreshRef.current();
       }),
     [autodj, view],
@@ -470,8 +475,8 @@ export function Library(): React.JSX.Element {
           artist: track.artist,
           album: track.album,
           key: track.key,
-          bpm: track.bpm,
-          firstBeatFrame: track.firstBeatFrame, // stored grid phase → correct beat align
+          bpm: file.meta?.bpm ?? track.bpm,
+          firstBeatFrame: file.meta?.firstBeatFrame ?? track.firstBeatFrame, // stored grid phase → correct beat align
         },
         coverPath: track.location,
         libraryId: track.id,
@@ -895,46 +900,74 @@ export function Library(): React.JSX.Element {
             ↻ sync
           </button>
         )}
-        {!IS_WEB && (
-          <button
-            title="Import rekordbox XML, Traktor NML, Apple Music XML, Serato crates, M3U or CSV; export to rekordbox / Traktor / M3U / CSV"
-            onClick={(e) => {
-              const sr = bus.get(MASTER, MasterKeys.sampleRate);
-              const scope =
-                view.kind === 'playlist' ? { playlistId: view.id } : view.kind === 'crate' ? { crateId: view.id } : {};
-              const what = view.kind === 'playlist' || view.kind === 'crate' ? 'this list' : 'the library';
-              const exp = (f: 'rekordbox-xml' | 'traktor-nml' | 'm3u' | 'csv' | 'mochamix-json') => () =>
-                void window.dj.libraryExportFile(f, sr, scope).then((p) => p && setDbNote(`exported ${p}`));
-              setCtxMenu({
-                x: e.clientX,
-                y: e.clientY,
-                items: [
-                  {
-                    label: 'Import library / playlist file…',
-                    icon: '⇣',
-                    onClick: () =>
-                      void window.dj.libraryImportFile(sr).then(async (r) => {
+        <button
+          title={
+            IS_WEB
+              ? 'Add audio first. Import lists and cues by unique filename, or download a library file.'
+              : 'Import rekordbox, Traktor, Apple Music, VirtualDJ, Serato, Mixxx, Engine DJ, M3U, CSV or MochaMix files'
+          }
+          onClick={(e) => {
+            const sr = bus.get(MASTER, MasterKeys.sampleRate);
+            const scope =
+              view.kind === 'playlist'
+                ? { playlistId: view.id }
+                : view.kind === 'crate'
+                  ? { crateId: view.id }
+                  : {};
+            const what =
+              view.kind === 'playlist' || view.kind === 'crate' ? 'this list' : 'the library';
+            const exp =
+              (f: 'rekordbox-xml' | 'traktor-nml' | 'm3u' | 'csv' | 'mochamix-json') => () =>
+                void window.dj
+                  .libraryExportFile(f, sr, scope)
+                  .then((p) => p && setDbNote(`exported ${p}`))
+                  .catch((e) => setDbNote(String(e)));
+            setCtxMenu({
+              x: e.clientX,
+              y: e.clientY,
+              items: [
+                {
+                  label: 'Import library / playlist file…',
+                  icon: '⇣',
+                  onClick: () =>
+                    void window.dj
+                      .libraryImportFile(sr)
+                      .then(async (r) => {
                         if (!r) return;
-                        setDbNote(`imported ${r.tracks} tracks, ${r.cues} cues, ${r.playlists} lists`);
+                        setDbNote(
+                          `imported ${r.tracks} tracks, ${r.cues} cues, ${r.playlists} lists`,
+                        );
                         await loadPlaylists();
                         await loadCrates();
                         void refresh();
-                      }),
-                  },
-                  { label: `Generate stems for every track in ${what === 'the library' ? 'this view' : what}`, icon: '🎚', onClick: () => void batchStems(tracks) },
-                  { separator: true },
-                  { label: `Export ${what} as MochaMix Open Library (JSON)…`, icon: '⇡', onClick: exp('mochamix-json') },
-                  { label: `Export ${what} as rekordbox XML…`, icon: '⇡', onClick: exp('rekordbox-xml') },
-                  { label: `Export ${what} as Traktor NML…`, icon: '⇡', onClick: exp('traktor-nml') },
-                  { label: `Export ${what} as M3U…`, icon: '⇡', onClick: exp('m3u') },
-                  { label: `Export ${what} as CSV…`, icon: '⇡', onClick: exp('csv') },
-                ],
-              });
-            }}
-          >
-            ⇅ import / export
-          </button>
-        )}
+                      })
+                      .catch((e) => setDbNote(String(e))),
+                },
+                {
+                  label: `Generate stems for every track in ${what === 'the library' ? 'this view' : what}`,
+                  icon: '🎚',
+                  onClick: () => void batchStems(tracks),
+                },
+                { separator: true },
+                {
+                  label: `Export ${what} as MochaMix Open Library (JSON)…`,
+                  icon: '⇡',
+                  onClick: exp('mochamix-json'),
+                },
+                {
+                  label: `Export ${what} as rekordbox XML…`,
+                  icon: '⇡',
+                  onClick: exp('rekordbox-xml'),
+                },
+                { label: `Export ${what} as Traktor NML…`, icon: '⇡', onClick: exp('traktor-nml') },
+                { label: `Export ${what} as M3U…`, icon: '⇡', onClick: exp('m3u') },
+                { label: `Export ${what} as CSV…`, icon: '⇡', onClick: exp('csv') },
+              ],
+            });
+          }}
+        >
+          ⇅ import / export
+        </button>
         <button
           onClick={onReanalyze}
           disabled={!!scanning || analysisStatus.remaining > 0}
@@ -958,28 +991,103 @@ export function Library(): React.JSX.Element {
         )}
         {dbError && <span className="library-error">{dbError}</span>}
         {dbNote && <span className="library-count">{dbNote}</span>}
-        {view.kind === 'autodj' && (
-          <span className="autodj-bar">
-            <button className={autodjOn > 0.5 ? 'active' : ''} onClick={() => bus.set(AUTODJ, AutoDjKeys.enabled, autodjOn > 0.5 ? 0 : 1)}>
-              {autodjOn > 0.5 ? '■ stop Auto DJ' : '▶ start Auto DJ'}
-            </button>
-            <button onClick={() => bus.set(AUTODJ, AutoDjKeys.fadeNow, 1)} title="Start the transition now">fade now</button>
-            <button onClick={() => bus.set(AUTODJ, AutoDjKeys.skipNext, 1)} title="Drop the next queued track">skip</button>
-            <button onClick={() => bus.set(AUTODJ, AutoDjKeys.shufflePlaylist, 1)}>shuffle</button>
-            <select value={Math.round(autodjMode)} onChange={(e) => bus.set(AUTODJ, AutoDjKeys.mode, Number(e.target.value))} title="Where the transition starts">
-              <option value={0}>full track</option>
-              <option value={1}>fade at outro</option>
-              <option value={2}>skip silence</option>
-            </select>
-            <label title="Transition length in seconds (negative = a pause between tracks)">
-              <input type="number" min={-10} max={60} value={Math.round(autodjTime)} onChange={(e) => bus.set(AUTODJ, AutoDjKeys.transition, Number(e.target.value) || 0)} />s
-            </label>
-          </span>
-        )}
       </div>
+      {view.kind === 'autodj' && (
+        <div className="autodj-bar">
+          <label title="Play requests first, then pick unplayed tracks from this library">
+            <input
+              type="checkbox"
+              checked={autodj.smart}
+              onChange={(e) => autodj.setSmart(e.target.checked)}
+            />{' '}
+            Smart DJ
+          </label>
+          <button
+            className={autodjOn > 0.5 ? 'active' : ''}
+            onClick={async () => {
+              if (autodjOn <= 0.5 && !started) await start();
+              bus.set(AUTODJ, AutoDjKeys.enabled, autodjOn > 0.5 ? 0 : 1);
+            }}
+          >
+            {autodjOn > 0.5 ? '■ stop Auto DJ' : '▶ start Auto DJ'}
+          </button>
+          <button
+            onClick={() => bus.set(AUTODJ, AutoDjKeys.fadeNow, 1)}
+            title="Start the transition now"
+          >
+            fade now
+          </button>
+          <button
+            onClick={() => bus.set(AUTODJ, AutoDjKeys.skipNext, 1)}
+            title="Drop the next queued track"
+          >
+            skip
+          </button>
+          <button onClick={() => bus.set(AUTODJ, AutoDjKeys.shufflePlaylist, 1)}>shuffle</button>
+          <select
+            value={Math.round(autodjMode)}
+            onChange={(e) => bus.set(AUTODJ, AutoDjKeys.mode, Number(e.target.value))}
+            title="Where the transition starts"
+          >
+            <option value={0}>full track</option>
+            <option value={1}>fade at outro</option>
+            <option value={2}>skip silence</option>
+          </select>
+          <label title="Transition length in seconds (negative = a pause between tracks)">
+            <input
+              type="number"
+              min={-10}
+              max={60}
+              value={Math.round(autodjTime)}
+              onChange={(e) => bus.set(AUTODJ, AutoDjKeys.transition, Number(e.target.value) || 0)}
+            />
+            s
+          </label>
+          {autodj.smart && (
+            <>
+              <div role="group" aria-label="Energy direction" className="energy-buttons">
+                {(['ease', 'steady', 'build'] as const).map((e) => (
+                  <button
+                    key={e}
+                    aria-pressed={autodj.energy === e}
+                    onClick={() => autodj.setEnergy(e)}
+                    title="Steer tempo for automatic picks"
+                  >
+                    {e === 'ease' ? '↘ Ease' : e === 'steady' ? '→ Hold' : '↗ Build'}
+                  </button>
+                ))}
+              </div>
+              <button
+                aria-pressed={autodj.favorite !== null}
+                disabled={!autodjOn}
+                title="Favor the current song’s genre, artist or compatible keys until cleared"
+                onClick={() => autodj.likeCurrent()}
+              >
+                {autodj.favorite !== null ? '♥ Clear preference' : '♡ More like this'}
+              </button>
+            </>
+          )}
+          <span role="status" className="dj-next">
+            {autodj.message ||
+              (autodj.suggestion
+                ? [
+                    'Next · ' + (autodj.suggestion.track.title || autodj.suggestion.track.filename),
+                    ...autodj.suggestion.why,
+                  ].join(' · ')
+                : autodj.smart
+                  ? autodj.queue.length
+                    ? 'Requests first, then automatic picks'
+                    : 'Picks from your library without repeats'
+                  : 'Queue only')}
+          </span>
+        </div>
+      )}
 
       <div className="library-body">
-        <aside className={`playlist-sidebar${focusArea > 0.5 ? ' pane-focused' : ''}`} aria-label="Playlists">
+        <aside
+          className={`playlist-sidebar${focusArea > 0.5 ? ' pane-focused' : ''}`}
+          aria-label="Playlists"
+        >
           <button
             className={`pl-item${activePlaylist === null ? ' active' : ''}${
               focusArea > 0.5 && Math.round(plIndex) === 0 ? ' cursor' : ''
@@ -1011,7 +1119,7 @@ export function Library(): React.JSX.Element {
             title="Auto DJ: plays the queue hands-free with beat-synced transitions · drop tracks here"
           >
             <span className="pl-icon">{autodjOn > 0.5 ? '▶' : '⏵'}</span> Auto DJ
-            <span className="pl-count">{autodjCount}</span>
+            <span className="pl-count">{autodj.queue.length}</span>
           </button>
           {!IS_WEB && (
             <>
@@ -1049,7 +1157,11 @@ export function Library(): React.JSX.Element {
           )}
           <div className="pl-heading">
             <span>Playlists</span>
-            <button className="pl-add" title="New playlist" onClick={() => void createPlaylistWith()}>
+            <button
+              className="pl-add"
+              title="New playlist"
+              onClick={() => void createPlaylistWith()}
+            >
               ＋
             </button>
           </div>
@@ -1076,11 +1188,13 @@ export function Library(): React.JSX.Element {
                       label: 'Reorder as a set (new playlist)',
                       icon: '✦',
                       onClick: () =>
-                        void window.dj.libraryPlanSet({ playlistId: p.id }, `${p.name} (set)`).then(async (r) => {
-                          setDbNote(`planned ${r.count} tracks into "${p.name} (set)"`);
-                          await loadPlaylists();
-                          setActivePlaylist(r.playlistId);
-                        }),
+                        void window.dj
+                          .libraryPlanSet({ playlistId: p.id }, `${p.name} (set)`)
+                          .then(async (r) => {
+                            setDbNote(`planned ${r.count} tracks into "${p.name} (set)"`);
+                            await loadPlaylists();
+                            setActivePlaylist(r.playlistId);
+                          }),
                     },
                   ],
                 });
@@ -1120,7 +1234,9 @@ export function Library(): React.JSX.Element {
                     title={`${d.root} (${d.kinds.join(', ')}). Click to show its tracks (import first).`}
                   >
                     <span className="pl-icon">⏏</span> {d.name}
-                    <span className="pl-count">{d.kinds.map((k) => k[0]!.toUpperCase()).join('')}</span>
+                    <span className="pl-count">
+                      {d.kinds.map((k) => k[0]!.toUpperCase()).join('')}
+                    </span>
                   </button>
                   <button
                     className="tiny drive-import"
@@ -1129,14 +1245,23 @@ export function Library(): React.JSX.Element {
                     onClick={async () => {
                       setDriveStatus((s) => ({ ...s, [d.root]: 'importing…' }));
                       try {
-                        const r = await window.dj.driveImport(d.root, bus.get(MASTER, MasterKeys.sampleRate));
-                        setDriveStatus((s) => ({ ...s, [d.root]: `${r.tracks} tracks, ${r.cues} cues, ${r.playlists} lists` }));
+                        const r = await window.dj.driveImport(
+                          d.root,
+                          bus.get(MASTER, MasterKeys.sampleRate),
+                        );
+                        setDriveStatus((s) => ({
+                          ...s,
+                          [d.root]: `${r.tracks} tracks, ${r.cues} cues, ${r.playlists} lists`,
+                        }));
                         await loadPlaylists();
                         await loadCrates();
                         setView({ kind: 'drive', root: d.root });
                         void refresh();
                       } catch (e) {
-                        setDriveStatus((s) => ({ ...s, [d.root]: `failed: ${String(e).slice(0, 80)}` }));
+                        setDriveStatus((s) => ({
+                          ...s,
+                          [d.root]: `failed: ${String(e).slice(0, 80)}`,
+                        }));
                       }
                     }}
                   >
@@ -1147,210 +1272,237 @@ export function Library(): React.JSX.Element {
               ))}
             </>
           )}
-          {!IS_WEB && (
-            <>
-              <div className="pl-heading">
-                <span>Crates</span>
-                <button className="pl-add" title="New crate" onClick={() => void createCrateWith()}>
-                  ＋
-                </button>
-              </div>
-              {crates.length === 0 && <div className="pl-empty">No crates yet</div>}
-              {crates.map((c) => (
-                <button
-                  key={`c${c.id}`}
-                  className={`pl-item${view.kind === 'crate' && view.id === c.id ? ' active' : ''}`}
-                  onClick={() => setView({ kind: 'crate', id: c.id })}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    setCtxMenu({
-                      x: e.clientX,
-                      y: e.clientY,
-                      items: [
-                        {
-                          label: 'Generate stems for all tracks',
-                          icon: '🎚',
-                          onClick: () => void window.dj.libraryCrateTracks(c.id).then(batchStems),
-                        },
-                        {
-                          label: 'Plan a set from this crate',
-                          icon: '✦',
-                          onClick: () =>
-                            void window.dj.libraryPlanSet({ crateId: c.id }, `${c.name} (set)`).then(async (r) => {
-                              setDbNote(`planned ${r.count} tracks into "${c.name} (set)": harmonic order, rising tempo`);
+          <>
+            <div className="pl-heading">
+              <span>Crates</span>
+              <button className="pl-add" title="New crate" onClick={() => void createCrateWith()}>
+                ＋
+              </button>
+            </div>
+            {crates.length === 0 && <div className="pl-empty">No crates yet</div>}
+            {crates.map((c) => (
+              <button
+                key={`c${c.id}`}
+                className={`pl-item${view.kind === 'crate' && view.id === c.id ? ' active' : ''}`}
+                onClick={() => setView({ kind: 'crate', id: c.id })}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setCtxMenu({
+                    x: e.clientX,
+                    y: e.clientY,
+                    items: [
+                      {
+                        label: 'Generate stems for all tracks',
+                        icon: '🎚',
+                        onClick: () => void window.dj.libraryCrateTracks(c.id).then(batchStems),
+                      },
+                      {
+                        label: 'Plan a set from this crate',
+                        icon: '✦',
+                        onClick: () =>
+                          void window.dj
+                            .libraryPlanSet({ crateId: c.id }, `${c.name} (set)`)
+                            .then(async (r) => {
+                              setDbNote(
+                                `planned ${r.count} tracks into "${c.name} (set)": harmonic order, rising tempo`,
+                              );
                               await loadPlaylists();
                               setActivePlaylist(r.playlistId);
                             }),
-                        },
-                        { separator: true },
-                        { label: 'Rename…', icon: '✎', onClick: () => void renameCrate(c.id) },
-                        { label: 'Delete', icon: '🗑', onClick: () => void deleteCrate(c.id) },
-                      ],
-                    });
-                  }}
-                  onDragOver={(e) => {
-                    if (e.dataTransfer.types.includes('application/x-dj-track-id')) e.preventDefault();
-                  }}
-                  onDrop={(e) => {
-                    const id = Number(e.dataTransfer.getData('application/x-dj-track-id'));
-                    if (id) void toggleCrate(id, c.id, false);
-                  }}
-                  title="Click to view · drop a track to add · right-click to rename or delete"
-                >
-                  <span className="pl-icon">▦</span> {c.name}
-                  <span className="pl-count">{c.count}</span>
-                </button>
-              ))}
-              <div className="pl-heading">
-                <span>History</span>
-              </div>
-              {history.length === 0 && <div className="pl-empty">Nothing played yet</div>}
-              {history.slice(0, 30).map((h) => (
-                <button
-                  key={`h${h.id}`}
-                  className={`pl-item${view.kind === 'history' && view.id === h.id ? ' active' : ''}`}
-                  onClick={() => setView({ kind: 'history', id: h.id })}
-                  title="Tracks loaded in this session, in play order"
-                >
-                  <span className="pl-icon">⟲</span> {h.name}
-                  <span className="pl-count">{h.count}</span>
-                </button>
-              ))}
-            </>
-          )}
+                      },
+                      { separator: true },
+                      { label: 'Rename…', icon: '✎', onClick: () => void renameCrate(c.id) },
+                      { label: 'Delete', icon: '🗑', onClick: () => void deleteCrate(c.id) },
+                    ],
+                  });
+                }}
+                onDragOver={(e) => {
+                  if (e.dataTransfer.types.includes('application/x-dj-track-id'))
+                    e.preventDefault();
+                }}
+                onDrop={(e) => {
+                  const id = Number(e.dataTransfer.getData('application/x-dj-track-id'));
+                  if (id) void toggleCrate(id, c.id, false);
+                }}
+                title="Click to view · drop a track to add · right-click to rename or delete"
+              >
+                <span className="pl-icon">▦</span> {c.name}
+                <span className="pl-count">{c.count}</span>
+              </button>
+            ))}
+            <div className="pl-heading">
+              <span>History</span>
+            </div>
+            {history.length === 0 && <div className="pl-empty">Nothing played yet</div>}
+            {history.slice(0, 30).map((h) => (
+              <button
+                key={`h${h.id}`}
+                className={`pl-item${view.kind === 'history' && view.id === h.id ? ' active' : ''}`}
+                onClick={() => setView({ kind: 'history', id: h.id })}
+                title="Tracks loaded in this session, in play order"
+              >
+                <span className="pl-icon">⟲</span> {h.name}
+                <span className="pl-count">{h.count}</span>
+              </button>
+            ))}
+          </>
         </aside>
 
-      <div className="library-table-wrap">
-        <table
-          className="library-table"
-          /* explicit total width = sum of all column widths, so table-layout:fixed honors
+        <div className="library-table-wrap">
+          <table
+            className="library-table"
+            /* explicit total width = sum of all column widths, so table-layout:fixed honors
              each <col> px width literally. (width:max-content in CSS made the table re-derive
              column widths from content and IGNORE the <col> widths — resize did nothing.) */
-          style={{ width: `${tableWidth}px` }}
-        >
-          <colgroup>
-            <col className="col-wave" />
-            {visCols.map((c) => (
-              <col key={c.id} style={{ width: `${widths[c.id]}px` }} />
-            ))}
-            <col className="col-load" style={{ width: `${LOAD_COL_W}px` }} />
-          </colgroup>
-          <thead>
-            <tr onContextMenu={openHeaderMenu} title="Right-click to show/hide columns">
-              <th className="th-wave">WAVE</th>
+            style={{ width: `${tableWidth}px` }}
+          >
+            <colgroup>
+              <col className="col-wave" />
               {visCols.map((c) => (
-                <th
-                  key={c.id}
-                  onClick={c.sort ? () => { if (!didJustResize()) toggleSort(c.sort!); } : undefined}
-                  className={c.sort && sortCol === c.sort ? 'sorted' : ''}
-                  title={c.id === 'stems' ? 'Sort tracks with stems first, then by name' : undefined}
-                >
-                  {c.label}
-                  {c.sort && sortCol === c.sort ? (sortDesc ? ' ▼' : ' ▲') : ''}
-                  {/* drag the right edge to resize; double-click to reset all widths */}
-                  <span
-                    className="col-resize"
-                    onPointerDown={(e) => onResizeStart(c.id, e)}
-                    onClick={(e) => e.stopPropagation()} // don't trigger sort
-                    onDoubleClick={(e) => {
-                      e.stopPropagation();
-                      resetColumns();
-                    }}
-                    title="Drag to resize · double-click to reset"
-                  />
-                </th>
+                <col key={c.id} style={{ width: `${widths[c.id]}px` }} />
               ))}
-              <th>LOAD</th>
-            </tr>
-          </thead>
-          <tbody>
-            {tracks.map((t, i) => (
-              <tr
-                key={t.id}
-                ref={(el) => {
-                  if (el) rowRefs.current.set(t.id, el);
-                  else rowRefs.current.delete(t.id);
-                }}
-                className={selected === t.id ? 'selected' : ''}
-                style={t.color ? ({ '--row-color': cssRgb(t.color) } as React.CSSProperties) : undefined}
-                data-color={t.color ? '1' : undefined}
-                draggable
-                onDragStart={(e) => {
-                  e.dataTransfer.setData('application/x-dj-track-id', String(t.id));
-                  e.dataTransfer.effectAllowed = 'copy';
-                }}
-                onClick={() => {
-                  setSelected(t.id);
-                  // Keep the controller's selection index in sync with mouse clicks.
-                  bus.set(LIBRARY, LibraryKeys.selectedIndex, i);
-                }}
-                onDoubleClick={() => void loadToDeck(t, firstStoppedDeck())}
-                onContextMenu={(e) => openRowMenu(e, t, i)}
-                title="Double-click → first stopped deck · right-click for more · drag onto a deck"
-              >
-                <td className="td-wave">
-                  <RowWaveform
-                    trackId={t.id}
-                    analyzing={analysisStatus.current.has(t.id)}
-                    done={analysisStatus.done.has(t.id)}
-                    hasStems={!!t.stemPath}
-                  />
-                </td>
-                {visible.artist && <td>{t.artist}</td>}
-                {visible.title && <td>{t.title}</td>}
-                {visible.album && <td>{t.album}</td>}
-                {visible.genre && <td>{t.genre}</td>}
-                {visible.bpm && <BpmCell bpm={t.bpm} onSet={(v) => void updateRowBpm(t.id, v)} />}
-                {visible.key && (
-                  <td className={`lib-key${keyCompatible(t.key) ? ' key-compatible' : ''}`}>
-                    {displayKey(t.key, keyNotation)}
-                  </td>
-                )}
-                {visible.time && <td className="num">{fmtDur(t.duration)}</td>}
-                {visible.year && <td className="num">{t.year ?? ''}</td>}
-                {visible.added && (
-                  <td className="lib-added" title={t.dateAdded ?? ''}>{fmtAdded(t.dateAdded)}</td>
-                )}
-                {visible.path && (
-                  <td className="lib-path" title={t.location}>{t.location}</td>
-                )}
-                {visible.rating && (
-                  <td className="lib-rating">
-                    <RatingCell rating={t.rating ?? 0} onSet={(r) => void updateTrack(t.id, { rating: r })} />
-                  </td>
-                )}
-                {visible.plays && <td className="num">{t.timesPlayed || ''}</td>}
-                {visible.lastPlayed && (
-                  <td className="lib-added" title={t.lastPlayed ?? ''}>{fmtAdded(t.lastPlayed ?? null)}</td>
-                )}
-                {visible.comment && (
-                  <CommentCell comment={t.comment ?? ''} onSet={(c) => void updateTrack(t.id, { comment: c || null })} />
-                )}
-                {visible.stems && (
-                  <td className="stem-cell">
-                    <StemCell track={t} status={stemStatus} onGenerate={generateStems} />
-                  </td>
-                )}
-                <td className="load-cells">
-                  {Array.from({ length: NUM_DECKS }, (_, d) => (
-                    <button
-                      key={d}
-                      className="tiny"
-                      onClick={(e) => {
+              <col className="col-load" style={{ width: `${LOAD_COL_W}px` }} />
+            </colgroup>
+            <thead>
+              <tr onContextMenu={openHeaderMenu} title="Right-click to show/hide columns">
+                <th className="th-wave">WAVE</th>
+                {visCols.map((c) => (
+                  <th
+                    key={c.id}
+                    onClick={
+                      c.sort
+                        ? () => {
+                            if (!didJustResize()) toggleSort(c.sort!);
+                          }
+                        : undefined
+                    }
+                    className={c.sort && sortCol === c.sort ? 'sorted' : ''}
+                    title={
+                      c.id === 'stems' ? 'Sort tracks with stems first, then by name' : undefined
+                    }
+                  >
+                    {c.label}
+                    {c.sort && sortCol === c.sort ? (sortDesc ? ' ▼' : ' ▲') : ''}
+                    {/* drag the right edge to resize; double-click to reset all widths */}
+                    <span
+                      className="col-resize"
+                      onPointerDown={(e) => onResizeStart(c.id, e)}
+                      onClick={(e) => e.stopPropagation()} // don't trigger sort
+                      onDoubleClick={(e) => {
                         e.stopPropagation();
-                        void loadToDeck(t, d);
+                        resetColumns();
                       }}
-                      title={`Load to deck ${d + 1}`}
-                    >
-                      {d + 1}
-                    </button>
-                  ))}
-                </td>
+                      title="Drag to resize · double-click to reset"
+                    />
+                  </th>
+                ))}
+                <th>LOAD</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {tracks.map((t, i) => (
+                <tr
+                  key={t.id}
+                  ref={(el) => {
+                    if (el) rowRefs.current.set(t.id, el);
+                    else rowRefs.current.delete(t.id);
+                  }}
+                  className={selected === t.id ? 'selected' : ''}
+                  style={
+                    t.color
+                      ? ({ '--row-color': cssRgb(t.color) } as React.CSSProperties)
+                      : undefined
+                  }
+                  data-color={t.color ? '1' : undefined}
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData('application/x-dj-track-id', String(t.id));
+                    e.dataTransfer.effectAllowed = 'copy';
+                  }}
+                  onClick={() => {
+                    setSelected(t.id);
+                    // Keep the controller's selection index in sync with mouse clicks.
+                    bus.set(LIBRARY, LibraryKeys.selectedIndex, i);
+                  }}
+                  onDoubleClick={() => void loadToDeck(t, firstStoppedDeck())}
+                  onContextMenu={(e) => openRowMenu(e, t, i)}
+                  title="Double-click → first stopped deck · right-click for more · drag onto a deck"
+                >
+                  <td className="td-wave">
+                    <RowWaveform
+                      trackId={t.id}
+                      analyzing={analysisStatus.current.has(t.id)}
+                      done={analysisStatus.done.has(t.id)}
+                      hasStems={!!t.stemPath}
+                    />
+                  </td>
+                  {visible.artist && <td>{t.artist}</td>}
+                  {visible.title && <td>{t.title}</td>}
+                  {visible.album && <td>{t.album}</td>}
+                  {visible.genre && <td>{t.genre}</td>}
+                  {visible.bpm && <BpmCell bpm={t.bpm} onSet={(v) => void updateRowBpm(t.id, v)} />}
+                  {visible.key && (
+                    <td className={`lib-key${keyCompatible(t.key) ? ' key-compatible' : ''}`}>
+                      {displayKey(t.key, keyNotation)}
+                    </td>
+                  )}
+                  {visible.time && <td className="num">{fmtDur(t.duration)}</td>}
+                  {visible.year && <td className="num">{t.year ?? ''}</td>}
+                  {visible.added && (
+                    <td className="lib-added" title={t.dateAdded ?? ''}>
+                      {fmtAdded(t.dateAdded)}
+                    </td>
+                  )}
+                  {visible.path && (
+                    <td className="lib-path" title={t.location}>
+                      {t.location}
+                    </td>
+                  )}
+                  {visible.rating && (
+                    <td className="lib-rating">
+                      <RatingCell
+                        rating={t.rating ?? 0}
+                        onSet={(r) => void updateTrack(t.id, { rating: r })}
+                      />
+                    </td>
+                  )}
+                  {visible.plays && <td className="num">{t.timesPlayed || ''}</td>}
+                  {visible.lastPlayed && (
+                    <td className="lib-added" title={t.lastPlayed ?? ''}>
+                      {fmtAdded(t.lastPlayed ?? null)}
+                    </td>
+                  )}
+                  {visible.comment && (
+                    <CommentCell
+                      comment={t.comment ?? ''}
+                      onSet={(c) => void updateTrack(t.id, { comment: c || null })}
+                    />
+                  )}
+                  {visible.stems && (
+                    <td className="stem-cell">
+                      <StemCell track={t} status={stemStatus} onGenerate={generateStems} />
+                    </td>
+                  )}
+                  <td className="load-cells">
+                    {Array.from({ length: NUM_DECKS }, (_, d) => (
+                      <button
+                        key={d}
+                        className="tiny"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void loadToDeck(t, d);
+                        }}
+                        title={`Load to deck ${d + 1}`}
+                      >
+                        {d + 1}
+                      </button>
+                    ))}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
       <ContextMenu state={ctxMenu} onClose={() => setCtxMenu(null)} />
       {promptModal}
@@ -1358,7 +1510,7 @@ export function Library(): React.JSX.Element {
         <TrackInfoModal
           track={infoTrack}
           onClose={() => setInfoTrack(null)}
-          onSave={IS_WEB ? undefined : (patch) => void updateTrack(infoTrack.id, patch)}
+          onSave={(patch) => void updateTrack(infoTrack.id, patch)}
         />
       )}
     </section>

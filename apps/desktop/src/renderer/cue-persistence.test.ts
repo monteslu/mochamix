@@ -104,6 +104,19 @@ describe('CuePersistence', () => {
     expect(getDeckTrack(0).hotcueLabels[0]).toBe('Intro');
   });
 
+  it('discards a delayed cue read after a different track replaces the deck', async () => {
+    const { bus, load, p, writes } = setup({
+      7: [{ type: CUE_TYPE.hotcue, position: 1234, length: 0, hotcue: 0, label: 'Old', color: null }],
+    });
+    const slow = load(7);
+    await load(null);
+    await slow;
+    expect(bus.get(g, hotcueEnabledKey(1))).toBe(0);
+    setHotcue(bus, 1, 2000, 0x112233);
+    p.flush(0);
+    expect(writes).toEqual([]);
+  });
+
   it('edits are debounced into the DB for the loaded track', async () => {
     const { bus, db, load } = setup();
     await load(5);

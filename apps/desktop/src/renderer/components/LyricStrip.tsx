@@ -11,7 +11,7 @@ import { lineAt, type Lyrics } from '../../shared/lyrics.js';
 export function LyricStrip({ deckIndex, libraryId }: { deckIndex: number; libraryId: number | null }): React.JSX.Element | null {
   const { bus, engine } = useDj();
   const [lyrics, setLyrics] = useState<Lyrics | null>(null);
-  const [pos, setPos] = useState<{ line: number; word: number }>({ line: -1, word: -1 });
+  const [pos, setPos] = useState<{ line: number; word: number; ended: boolean }>({ line: -1, word: -1, ended: false });
   const last = useRef('');
 
   useEffect(() => {
@@ -44,10 +44,11 @@ export function LyricStrip({ deckIndex, libraryId }: { deckIndex: number; librar
         const words = li >= 0 ? lyrics.lines[li]!.words : undefined;
         let wi = -1;
         if (words) for (let i = 0; i < words.length && words[i]!.t <= sec; i++) wi = i;
-        const key = `${li}:${wi}`;
+        const ended = li >= 0 && sec >= (lyrics.lines[li]!.e ?? Infinity);
+        const key = `${li}:${wi}:${ended}`;
         if (key !== last.current) {
           last.current = key;
-          setPos({ line: li, word: wi });
+          setPos({ line: li, word: wi, ended });
         }
       }
       raf = requestAnimationFrame(tick);
@@ -57,10 +58,10 @@ export function LyricStrip({ deckIndex, libraryId }: { deckIndex: number; librar
   }, [lyrics, deckIndex, bus, engine]);
 
   if (!lyrics) return null;
-  const cur = pos.line >= 0 ? lyrics.lines[pos.line] : undefined;
+  const cur = !pos.ended && pos.line >= 0 ? lyrics.lines[pos.line] : undefined;
   const next = lyrics.lines.slice(pos.line + 1).find((l) => l.text);
   return (
-    <div className="lyric-strip" title={`Lyrics (${lyrics.source === 'lrc' ? '.lrc file' : 'from tags'})`}>
+    <div className="lyric-strip" title={`Lyrics (${lyrics.source === 'kara' ? 'karaoke' : lyrics.source === 'lrc' ? '.lrc file' : 'from tags'})`}>
       <div className="lyric-now">
         {cur?.words
           ? cur.words.map((w, i) => (

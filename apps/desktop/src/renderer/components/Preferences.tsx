@@ -17,13 +17,16 @@ import { KeyboardSettings } from './KeyboardSettings.js';
 import { BroadcastSettings } from './BroadcastSettings.js';
 import { VinylSettings } from './VinylSettings.js';
 
-type TabId = 'sound' | 'decks' | 'waveforms' | 'library' | 'controllers' | 'keyboard' | 'vinyl' | 'broadcast' | 'displays' | 'appearance';
+import { McpPanel } from './McpPanel.js';
+
+type TabId = 'agent' | 'sound' | 'decks' | 'waveforms' | 'library' | 'controllers' | 'keyboard' | 'vinyl' | 'broadcast' | 'displays' | 'appearance';
 
 const TABS: Array<{ id: TabId; label: string; icon: string }> = [
   { id: 'sound', label: 'Sound Hardware', icon: '🔊' },
   { id: 'decks', label: 'Decks & Mixing', icon: '🎚' },
   { id: 'waveforms', label: 'Waveforms', icon: '〰' },
   { id: 'library', label: 'Library', icon: '📁' },
+  { id: 'agent', label: 'Agent (MCP)', icon: '◉' },
   { id: 'controllers', label: 'Controllers', icon: '🎛' },
   { id: 'keyboard', label: 'Keyboard', icon: '⌨' },
   { id: 'vinyl', label: 'Vinyl Control', icon: '💿' },
@@ -46,7 +49,7 @@ export function Preferences({ onClose }: { onClose: () => void }): React.JSX.Ele
         </header>
         <div className="prefs-body">
           <nav className="prefs-tabs">
-            {TABS.map((t) => (
+            {TABS.filter((t) => t.id !== 'agent' || window.dj.mcpSettings).map((t) => (
               <button
                 key={t.id}
                 className={`prefs-tab${tab === t.id ? ' active' : ''}`}
@@ -62,6 +65,7 @@ export function Preferences({ onClose }: { onClose: () => void }): React.JSX.Ele
             {tab === 'decks' && <DecksMixingSettings />}
             {tab === 'waveforms' && <WaveformSettings />}
             {tab === 'library' && <LibrarySettings />}
+            {tab === 'agent' && <McpPanel />}
             {tab === 'controllers' && <ControllerSettings embedded />}
             {tab === 'keyboard' && <KeyboardSettings />}
             {tab === 'broadcast' && <BroadcastSettings />}

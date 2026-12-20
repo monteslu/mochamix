@@ -58,6 +58,112 @@ first run, ~majority of the download). To build from source instead, see **[Deve
 - Selectable color themes (Mocha / Nightclub / Graphite / Daylight) in
   Preferences → Appearance; fluid UI that scales to the window
 
+## Auto DJ and Smart DJ
+
+Open **Auto DJ** in the library. Add songs from their context menu for a manual set.
+Enable **Smart DJ** to play requests first, then select unplayed tracks from the library.
+**Ease**, **Hold** and **Build** bias the next tempo down, level or up. **More like this**
+favors matches to the current song until cleared. Skip passes over a suggestion for this
+session. This works locally in the browser and desktop app without MCP.
+
+The first two decks handle transitions. When tempos are close and the DJ has left the
+pitch controls free, Smart DJ can glide between tempos using measured downbeats. With
+two prepared stem tracks it swaps bass and checks for overlapping vocals. Otherwise it
+uses the low EQ. A negative transition time inserts a pause.
+
+## Moving a library
+
+Use **import / export** in the library. Desktop imports reference the original files.
+Keep external media mounted for playback. Reimporting a matching playlist replaces its
+contents, and imported cues can replace existing deck cues. Back up your library first.
+
+| Input | What transfers |
+|---|---|
+| rekordbox XML, classic rekordbox USB on desktop, Traktor NML | Tracks, playlists, supported cues, loops and initial grid |
+| VirtualDJ database XML | Local tracks, cue and loop points, tempo and initial grid. Bring playlists separately as M3U. |
+| Serato database V2 and .crate | Tracks and crate membership. Use desktop folder scanning for embedded Markers2 and BeatGrid tags. |
+| Apple Music or iTunes library XML | Local track references and playlists |
+| Mixxx SQLite on desktop | Tracks, visible playlists, crates and supported cue and loop positions |
+| Engine DJ Database2/m.db on desktop | Track metadata, BPM and ordered playlists. Compressed cues and grids are not decoded. |
+| M3U, M3U8, CSV and MochaMix Open Library JSON | Playlist or library data according to format |
+
+The browser matches filenames against audio already in the session. Add audio first and
+avoid duplicate names. Download a library file before reloading. Both builds export
+MochaMix JSON, rekordbox XML, Traktor NML, M3U and CSV. Browser exports use filenames
+because browsers withhold original filesystem paths. Relinking may be needed on desktop.
+
+The earliest memory cue becomes the load cue when none is specified. Other memory points,
+unnumbered loops and collisions use spare pads, up to 36 total. Imports use the initial
+grid anchor and BPM. OneLibrary and standalone player USB writing remain unsupported.
+
+## Let an agent DJ on desktop
+
+Open **Preferences → Agent (MCP)**, choose a port and enable the server. Copy the displayed
+URL into a local agent that supports Streamable HTTP. The default URL is
+`http://127.0.0.1:47820/mcp`. Ask the agent to call `status` first. The desktop server
+starts disabled, saves your choice and accepts local connections without a login.
+Only enable it with trusted local software. A process with access can change live audio,
+manage library data, start recordings and control routed equipment. The browser demo
+does not run a server. For automated sessions, setting `MOCHAMIX_MCP_PORT` starts the
+listener on that port at launch, overriding saved preferences.
+
+Use **🤖 DJ notes** in the toolbar to set a crowd brief and add feedback. Each note
+includes the time and the tracks loaded on the decks. The brief and last 20 notes live
+in memory until you clear them or close the app. An external agent must call
+`audience` with `{"op":"read"}` to receive them. They may then be included in your agent's
+conversation. Entering a note alone does not change playback.
+
+Example instructions for a connected agent
+
+> Read my crowd brief, the last three notes and the current decks before each selection.
+> Start with disco and funk around 115 BPM. Suggest two options, avoid repeats from this
+> session and explain the blend. Wait for my go-ahead before playing. Load a stopped
+> deck and check the transition. If a cue is missing, leave the current mix alone.
+> Keep checking the audience tool between tracks. Do not record or broadcast.
+
+| Tool | Example arguments | What it does |
+| --- | --- | --- |
+| `status` | `{}` | Deck titles, loaded cues, levels, playback time left, tempo, slip, loops, stems and recording |
+| `lists` | `{"op":"history"}` | Recent sessions. Use a session ID with `tracks` as a playlist ID. |
+| `suggest` | `{"trackId":42,"limit":3}` | Ranked library choices with reasons |
+| `autodj` | `{"op":"replace","trackIds":[42,17]}` | Replace upcoming selections with library IDs |
+| `mix` | `{"op":"check","from":1,"to":2,"bars":8,"cue":1}` | Read readiness, issues and warnings before calling `transition` with the same parameters |
+| `pads` | `{"op":"list","deck":1,"mode":"roll"}` | Pad numbers and actions. Omit mode for available modes. Shift on a hot cue clears it. |
+| `pads` | `{"op":"press","deck":1,"mode":"roll","pad":3,"holdMs":250}` | Momentary roll with automatic release |
+| `scratch` | `{"op":"baby","deck":1,"repeats":2,"strokeMs":125,"slip":true}` | Forward and reverse strokes with slip return |
+| `scratch` | `{"op":"custom","deck":1,"steps":[{"rate":1,"ms":110},{"rate":-1,"ms":110,"cut":true}]}` | Signed platter speed and optional channel cuts. Other actions include `chirp`, `backspin` and `stop`. |
+| `stemStatus` | `{}` | Pending, completed and failed jobs from `stems` |
+| `stemMix` | `{"op":"set","deck":2,"stem":"vocals","effect":"echo","amount":0.4,"mix":0.25}` | Stem FX, gain and pitch. Also supports solo, restore gains and swap with another stem deck. |
+| `fx` | `{"op":"set","unit":1,"slot":1,"effect":"echo","deck":1,"route":true,"enabled":true,"mix":0.2}` | Route and configure a rack effect. Use `catalog` for names. |
+| `sampler` | `{"op":"grab","slot":1,"deck":2,"stem":"vocals","bars":1}` | Capture a beat-aligned sample, then use `trigger` or `stop` with the same slot. |
+| `control` | `{"op":"describe","group":"[Channel1]","filter":"loop"}` | Inspect the registered controls, descriptions and values. Use `groups` to enumerate groups. |
+
+Use direct controls with care. The registry also contains readouts and persistent
+settings. A raw control write bypasses the checks on higher-level tools. Test gestures
+with the master down first. Scratch steps run locally with renderer timers, up to
+15 seconds per gesture. The built-in crossfader transition uses decks 1 and 2.
+Choose the musical entry point yourself. A readiness check cannot guarantee phrasing.
+Disabling MCP closes the listener. Playback, Auto DJ and a blend already in progress can
+continue. Stop them separately if needed.
+
+## Preparing a track on desktop
+
+Right-click a library row, choose **Info / edit tags**, then **Preview grid, cues and lyrics**.
+Preview reads metadata only. For a Cheerion file with a version 1 constant 4/4 grid, the
+panel shows the embedded tempo, first downbeat and proposed free pads. Unload the track
+before applying or undoing a grid import. A locked grid stays locked and existing pads
+are kept. Applying changes the library immediately and leaves the source file untouched.
+Undo is available for the last import while its affected values remain unedited.
+
+Lyrics can follow a neighboring LRC file, embedded Loukai karaoke lines with optional
+word times, or synced tags. Automatic mode checks those sources in that order. Existing
+saved lyrics remain selectable. Changing the source updates a loaded deck immediately.
+After changing a file on disk, reload the deck to refresh its cached lyrics.
+
+The MCP tool `prepare` accepts `trackId` and `op`. Start with `preview`. Pass the returned
+`token` to `apply`, `undo`, or `lyrics` with a `source` from the preview. Each call returns
+the next preview. Refresh after changes to the file, grid, cue slots or source selection.
+
 ## How it works
 
 - **Zero heavy lifting in JavaScript.** The real-time resampler and the BPM/beat detector run
@@ -148,3 +254,5 @@ MochaMix is free software under the **GNU GPL v3.0 or later** (see [LICENSE](LIC
 builds on GPL components (Rubber Band for keylock, qm-dsp for analysis) and ships the Mixxx
 controller mappings under `resources/controllers/`, which are GPL and licensed by their authors
 (see `MIXXX-LICENSE` there).
+
+[Studio guide](docs/studio.md) · [Controller inventory](docs/controllers.md)

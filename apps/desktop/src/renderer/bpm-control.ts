@@ -88,7 +88,7 @@ export class BpmControl {
       // A new track: its grid history starts fresh.
       this.offs.push(deps.bus.connect(g, DeckKeys.trackSamples, () => this.resetUndo(d)));
       // bpm_lock is a latch the user toggles; persist it when it changes.
-      this.offs.push(deps.bus.connect(g, DeckKeys.bpmLock, (v) => this.persistDeck(d, v > 0.5)));
+      this.offs.push(deps.bus.connect(g, DeckKeys.bpmLock, (v) => { if (!deps.bus.get(g, DeckKeys.loading)) this.persistDeck(d, v > 0.5); }));
     }
   }
 

@@ -16,6 +16,7 @@ export default defineConfig({
       '@dj/analysis': pkg('analysis'),
       '@dj/controller-host': pkg('controller-host'),
       '@dj/dsp-wasm': pkg('dsp-wasm'),
+      '@dj/db/suggest': pkg('db','src/suggest.ts'),
       '@dj/db': pkg('db'),
       '@dj/interop': pkg('interop'),
     },

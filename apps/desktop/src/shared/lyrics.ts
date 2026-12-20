@@ -17,7 +17,7 @@ export interface LyricLine {
   words?: LyricWord[];
 }
 export interface Lyrics {
-  source: 'lrc' | 'tag';
+  source: 'lrc' | 'tag' | 'kara';
   lines: LyricLine[];
 }
 

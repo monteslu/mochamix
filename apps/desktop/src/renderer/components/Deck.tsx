@@ -1,3 +1,4 @@
+import {Meter} from '../Prepare.js'
 /**
  * Deck — one deck's UI: load, transport, tempo, EQ, volume, and the waveform.
  * Everything binds to the control bus via useControl. Loading a track runs the
@@ -184,7 +185,7 @@ export function Deck({ deckIndex, side = 'left', compact = false, slim = false }
               {deckTrack.title ?? 'no track loaded'}
             </span>
           </div>
-          <div className="deck-artist">{deckTrack.artist ?? ' '}</div>
+          <div className="deck-artist">{deckTrack.title&&<span style={{color:"var(--accent)",marginRight:8}}><Meter d={deckIndex}/></span>}{deckTrack.artist ?? ' '}</div>
           <div className="deck-readout">
             <span className="deck-time">{formatTime(duration * posFraction)}</span>
             <span className="deck-readout-total">

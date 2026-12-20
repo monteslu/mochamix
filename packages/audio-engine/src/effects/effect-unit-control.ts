@@ -33,6 +33,7 @@ export const EFFECT_CATALOG = [
   'distortion',
   'bitcrusher',
   'compressor',
+  'tape', 'sweep',
 ];
 
 export interface EffectUnitControlDeps {

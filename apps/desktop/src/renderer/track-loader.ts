@@ -1,3 +1,4 @@
+import {restorePrep} from './preparation.js';
 /**
  * Shared track-load pipeline. Both the Deck (drop / file-picker) and the Library
  * (load-to-deck) used to duplicate this whole decode → peaks → engine → analysis
@@ -84,7 +85,7 @@ export interface LoadSource {
     data: ArrayBuffer;
     path?: string;
     isStem?: boolean;
-    meta?: { title?: string; artist?: string; album?: string; key?: string; bpm?: number };
+    meta?: { constantGrid?: boolean; bpmLocked?: boolean; title?: string; artist?: string; album?: string; key?: string; bpm?: number };
   };
   /** Known metadata (from the library DB), if any. */
   meta?: {
@@ -198,11 +199,10 @@ export async function loadTrackToDeck(
   cuePersistence()?.beginLoad(deckIndex);
   engine.loadTrack(deckIndex, decoded);
   setDeckAudio(deckIndex, { sampleRate: decoded.sampleRate, frames: decoded.frames, mix: channels, stems: null, title });
-  void cuePersistence()?.restore(deckIndex, src.libraryId ?? null, soundBounds(channels, decoded.frames));
+  const cuesReady = cuePersistence()?.restore(deckIndex, src.libraryId ?? null, soundBounds(channels, decoded.frames));
   const tEngineDone = performance.now();
   const g = deckGroup(deckIndex + 1);
   // The audible track is ready — clear the spinner + log where the load time went.
-  bus.set(g, DeckKeys.loading, 0);
   console.log(
     `[load] deck ${deckIndex + 1} "${src.file.name}" ${sizeMB.toFixed(1)}MB ${dur.toFixed(0)}s ` +
       `in ${(tEngineDone - t0).toFixed(0)}ms — decode ${(tDecodeDone - t0).toFixed(0)}ms, ` +
@@ -217,6 +217,9 @@ export async function loadTrackToDeck(
   if (m.firstBeatFrame != null && m.firstBeatFrame >= 0) {
     bus.set(g, DeckKeys.firstBeatFrame, m.firstBeatFrame);
   }
+  bus.set(g, DeckKeys.bpmLock, m.bpmLocked ? 1 : 0);
+  bus.set(g, DeckKeys.loading, 0);
+    const editedGrid=await restorePrep(engine,bus,deckIndex,src.libraryId).catch(console.warn);
   // Publish the numeric key (for harmonic match) + reset any prior key shift.
   bus.set(g, DeckKeys.fileKeyNum, m.key ? camelotToKey(m.key) : 0);
   bus.set(g, DeckKeys.pitch, 0);
@@ -226,7 +229,7 @@ export async function loadTrackToDeck(
   if (src.libraryId != null) {
     void window.dj.libraryIncrementPlay(src.libraryId);
     // Load cached downbeats (real measures from DownBeat) if analyzed.
-    void window.dj.libraryDownbeats(src.libraryId).then((blob) => {
+    if (!editedGrid && !m.constantGrid) void window.dj.libraryDownbeats(src.libraryId).then((blob) => {
       if (blob && blob.length >= 4) {
         const u = new Uint8Array(blob);
         const db = new Int32Array(u.buffer, u.byteOffset, u.byteLength >> 2);
@@ -250,10 +253,10 @@ export async function loadTrackToDeck(
   if (!m.bpm || m.bpm <= 0 || !m.key) {
     void analysis.analyze(analysisFromDecoded(decoded)).then((r) => {
       // A stored (possibly locked / imported) grid wins over a fresh detection.
-      if (r.bpm > 0 && !(m.bpm && m.bpm > 0)) {
+      if (!editedGrid && r.bpm > 0 && !(m.bpm && m.bpm > 0)) {
         bus.set(g, DeckKeys.fileBpm, r.bpm);
         bus.set(g, DeckKeys.firstBeatFrame, r.firstBeatFrame);
-        if (r.downbeatFrames && r.downbeatFrames.length > 0) {
+        if (!editedGrid && r.downbeatFrames && r.downbeatFrames.length > 0) {
           setDeckTrack(deckIndex, { downbeatFrames: r.downbeatFrames });
           engine.setBeatMap(deckIndex, r.downbeatFrames);
         }
@@ -275,6 +278,7 @@ export async function loadTrackToDeck(
       }
     });
   }
+  await cuesReady;
 }
 
 /**
@@ -366,6 +370,7 @@ async function loadStemFile(
     setDeckTrack(deckIndex, {
       peaks,
       stemPeaks,
+      downbeatFrames:null,
       stemOverviewPeaks,
       stemScales,
       title: m.title ?? src.file.name.replace(/\.[^.]+$/, ''),
@@ -385,12 +390,11 @@ async function loadStemFile(
       stems: stemChans,
       title: m.title ?? src.file.name.replace(/\.[^.]+$/, ''),
     });
-    void cuePersistence()?.restore(deckIndex, src.libraryId ?? null, soundBounds(ch, frames));
+    const cuesReady = cuePersistence()?.restore(deckIndex, src.libraryId ?? null, soundBounds(ch, frames));
     const g = deckGroup(deckIndex + 1);
     // Stem track is ready — clear the spinner + log where the load went. We decode only
     // the 4 stems (NOT the mixdown — we play + sum the stems), and peak the 4 stems + the
     // summed mix in the worker pool.
-    bus.set(g, DeckKeys.loading, 0);
     console.log(
       `[load] deck ${deckIndex + 1} STEMS "${src.file.name}" ${sizeMB.toFixed(1)}MB ${dur.toFixed(0)}s ` +
         `in ${(performance.now() - t0).toFixed(0)}ms — demux ${(tDemux - t0).toFixed(0)}ms, ` +
@@ -404,12 +408,16 @@ async function loadStemFile(
     if (m.firstBeatFrame != null && m.firstBeatFrame >= 0) {
       bus.set(g, DeckKeys.firstBeatFrame, m.firstBeatFrame);
     }
+    bus.set(g, DeckKeys.bpmLock, m.bpmLocked ? 1 : 0);
+    bus.set(g, DeckKeys.loading, 0);
+    const editedGrid=await restorePrep(engine,bus,deckIndex,src.libraryId).catch(console.warn);
     // Load cached downbeats (real measure markers from DownBeat) — the NORMAL path does
     // this; the stem path didn't, so a stem deck drew SYNTHETIC measures (every 4 beats
     // from firstBeatFrame) while a non-stem deck drew REAL ones → their measure markers
     // didn't line up even when the beat grids were snapped. Now both use real downbeats.
     if (src.libraryId != null) {
-      void window.dj.libraryDownbeats(src.libraryId).then((blob) => {
+      void window.dj.libraryIncrementPlay(src.libraryId);
+      if (!editedGrid && !m.constantGrid) void window.dj.libraryDownbeats(src.libraryId).then((blob) => {
         if (blob && blob.length >= 4) {
           const u = new Uint8Array(blob);
           const db = new Int32Array(u.buffer, u.byteOffset, u.byteLength >> 2);
@@ -439,12 +447,12 @@ async function loadStemFile(
       const drums = stemsMono(stemChans, [0], frames);
       const beatsSource = rms(drums) > 0.01 ? drums : downmixMono(ch, frames);
       void analysis.analyze({ mono: beatsSource, frames, sampleRate }).then((r) => {
-        if (r.bpm > 0) {
+        if (!editedGrid && r.bpm > 0) {
           bus.set(g, DeckKeys.fileBpm, r.bpm);
           bus.set(g, DeckKeys.firstBeatFrame, r.firstBeatFrame);
           // Show + persist the REAL measure markers (DJs align by eye to the downbeat),
           // so a freshly-analyzed stem deck's measures match a non-stem deck's.
-          if (r.downbeatFrames && r.downbeatFrames.length > 0) {
+          if (!editedGrid && r.downbeatFrames && r.downbeatFrames.length > 0) {
             setDeckTrack(deckIndex, { downbeatFrames: r.downbeatFrames });
             engine.setBeatMap(deckIndex, r.downbeatFrames);
           }
@@ -460,6 +468,7 @@ async function loadStemFile(
         }
       });
     }
+    await cuesReady;
     return true;
   } catch (e) {
     console.error('[stems] failed to load stem file, falling back to mixed playback', e);

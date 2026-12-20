@@ -215,7 +215,7 @@ body,
      height and either clipped the pads or ballooned the console. */
   --console-h: auto;
   /* library row min/ratio — presets tune these. */
-  --library-min: 120px;
+  --library-min: 188px;
   --library-fr: 1fr;
   display: grid;
   grid-template-rows: auto auto var(--console-h) auto minmax(var(--library-min), var(--library-fr)) auto;
@@ -1917,6 +1917,7 @@ input[type='range'].xfader-slider::-webkit-slider-thumb {
 
 /* ── statusbar ────────────────────────────────────────────── */
 .statusbar {
+  align-items: center;
   grid-area: status;
   display: flex;
   gap: 16px;
@@ -2362,49 +2363,14 @@ input[type='range'].vfader::-webkit-slider-thumb {
 
 /* ── web-demo banner (only renders in the browser build) ───────────────── */
 .web-banner {
-  position: fixed;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
-  z-index: 2500;
   display: flex;
   align-items: center;
-  gap: 14px;
-  max-width: min(900px, 94vw);
-  padding: 10px 14px;
-  font-size: 12px;
-  color: var(--text);
-  background: color-mix(in srgb, var(--panel) 92%, transparent);
-  border: 1px solid var(--edge-bright);
-  border-radius: 10px;
-  box-shadow: var(--shadow);
-  backdrop-filter: blur(8px);
+  gap: 12px;
+  margin-left: auto;
 }
-.web-banner-warn {
-  color: var(--cue);
-}
-.web-banner-warn a,
-.web-banner-msg code {
-  color: var(--accent);
-}
-.web-banner-msg {
-  color: var(--text-dim);
-}
-.web-banner-msg code {
-  background: var(--sunken);
-  padding: 2px 6px;
-  border-radius: 4px;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-}
-.web-banner-cta {
-  flex: 0 0 auto;
-  padding: 6px 12px;
-  font-weight: 600;
-  text-decoration: none;
-  color: var(--on-accent);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent), #fff 15%), var(--accent));
-  border-radius: 6px;
-}
+.web-banner-warn { color: var(--cue); }
+.web-banner-warn a, .web-banner-cta { color: var(--accent); }
+.web-banner-msg { color: var(--text-dim); }
 .web-banner-x {
   flex: 0 0 auto;
   background: transparent;
@@ -2784,19 +2750,26 @@ input[type='range'].vfader::-webkit-slider-thumb {
   margin-left: 2px;
   cursor: help;
 }
+.app.layout-perform:has(.autodj-bar) { --library-min: 260px; }
 .autodj-bar {
-  display: inline-flex;
-  gap: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   align-items: center;
-  font-size: 11px;
+  padding: 7px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--edge-bright);
+  font-size: 12px;
 }
-.autodj-bar button.active {
+.autodj-bar label, .energy-buttons { display: inline-flex; align-items: center; gap: 4px; }
+.autodj-bar input[type=checkbox] { accent-color: var(--accent); }
+.autodj-bar button.active, .autodj-bar button[aria-pressed=true] {
   border-color: var(--accent);
-  color: var(--text);
+  color: var(--accent);
+  background: var(--panel-3);
 }
-.autodj-bar input {
-  width: 44px;
-}
+.autodj-bar input[type=number] { width: 52px; }
+.dj-next { flex: 1 1 230px; color: var(--accent); overflow-wrap: anywhere; }
 
 /* ── layout presets ── */
 .layout-switch {
@@ -2906,3 +2879,36 @@ input[type='range'].vfader::-webkit-slider-thumb {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.track-info-modal { max-height: 90vh; overflow-y: auto; }
+.prep-panel {
+  display: grid;
+  gap: 6px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--edge-bright);
+  max-width: 560px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.prep-panel button { margin-right: 8px; }
+.prep-panel small { opacity: 0.75; }
+
+.prefs-tabs { overflow-y: auto; }
+.agent-settings { font-size: 13px; line-height: 1.5; max-width: 620px; }
+.agent-settings .prefs-row { align-items: center; }
+.agent-settings input[readonly] { flex: 1; min-width: 0; font-family: monospace; }
+.agent-settings input[type=number] { width: 90px; }
+.agent-settings input:not([type=checkbox]) {
+  color: inherit; background: #0003; border: 1px solid var(--edge-bright); padding: 6px; border-radius: 4px;
+}
+.agent-settings ol { padding-left: 20px; }
+.agent-settings li { margin-bottom: 6px; }
+.dj-notes { position: relative; -webkit-app-region: no-drag; }
+.dj-notes form {
+  position: fixed; top: 42px; right: 16px; z-index: 100; width: min(380px, 90vw);
+  padding: 16px; border-radius: 10px; border: 1px solid var(--edge-bright);
+  background: var(--panel, #211a14); box-shadow: 0 12px 42px #000a; font-size: 13px;
+  white-space: normal; overflow-wrap: anywhere; max-height: 65vh; overflow-y: auto;
+}
+.dj-notes form div { display: flex; gap: 6px; flex-wrap: wrap; }
+.dj-notes input { width: 100%; margin: 6px 0 12px; padding: 8px; }

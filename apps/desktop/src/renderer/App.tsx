@@ -1,3 +1,5 @@
+import {Booth} from "./Booth.js";
+import { DjNotes } from './components/DjNotes.js';
 /**
  * App — the top-level layout. Two decks flanking a center mixer, Mixxx's classic
  * arrangement (02-functional-spec.md §1). A start gate handles the AudioContext
@@ -113,6 +115,7 @@ function Stage(): React.JSX.Element {
           {typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : 'dev'}
         </span>
         <RecordButton />
+        <Booth/>
         <span className="layout-switch" role="group" aria-label="Layout">
           {LAYOUTS.map((l) => (
             <button key={l.id} className={`tiny ${layout === l.id ? 'active' : ''}`} onClick={() => setLayout(l.id)} title={l.hint}>
@@ -123,6 +126,7 @@ function Stage(): React.JSX.Element {
         <button className={`tiny ${showFx ? 'active' : ''}`} onClick={() => setShowFx((v) => !v)} title="Effects rack">
           FX
         </button>
+        {window.dj.mcpSettings && <DjNotes />}
         <LinkButton />
         <button className="tiny" onClick={() => setShowPrefs(true)} title="Preferences">
           ⚙ preferences
@@ -160,9 +164,9 @@ function Stage(): React.JSX.Element {
         <span className={started ? 'status-live' : ''}>
           {started ? '● audio running' : 'audio idle, load a track to start'}
         </span>
+        <WebBanner />
       </footer>
       <Tooltip />
-      <WebBanner />
     </div>
   );
 }

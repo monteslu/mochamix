@@ -5,6 +5,7 @@
  * Esc or backdrop click closes without saving.
  */
 
+import { PreparationPanel } from './PreparationPanel.js';
 import { useEffect, useState } from 'react';
 import type { LibTrack, TrackMetadataPatch } from '../../shared/ipc.js';
 import { parseAnyKey, keyToCamelot } from '@dj/analysis';
@@ -117,6 +118,7 @@ export function TrackInfoModal({
             </div>
           ))}
         </dl>
+        {window.dj?.prepareTrack && <PreparationPanel key={track.id} id={track.id} />}
         {onSave && (
           <footer className="track-info-footer">
             <button onClick={onClose}>Cancel</button>

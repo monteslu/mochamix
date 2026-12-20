@@ -131,6 +131,7 @@ function deckControls(g: string): ControlDef[] {
     { group: g, key: DeckKeys.pregain, default: 1, min: 0, max: 4, description: 'Gain/trim' },
     { group: g, key: DeckKeys.mute, default: 0 },
     { group: g, key: DeckKeys.hasStems, default: 0, description: 'Deck is playing 4 stems' },
+    {group:g,key:DeckKeys.stemEq,default:0,min:0,max:1},
     { group: g, key: DeckKeys.stemGain0, default: 1, min: 0, max: 1, description: 'Stem 0 (drums) gain' },
     { group: g, key: DeckKeys.stemGain1, default: 1, min: 0, max: 1, description: 'Stem 1 (bass) gain' },
     { group: g, key: DeckKeys.stemGain2, default: 1, min: 0, max: 1, description: 'Stem 2 (other) gain' },

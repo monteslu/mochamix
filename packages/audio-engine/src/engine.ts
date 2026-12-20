@@ -67,6 +67,7 @@ export class Engine {
   private readonly numDecks: number;
   private readonly workletUrl: string | URL;
 
+  private starting: Promise<void> | null = null;
   private ctx: AudioContext | null = null;
   private node: AudioWorkletNode | null = null;
   private masterMeter: AudioWorkletNode | null = null;
@@ -224,10 +225,20 @@ export class Engine {
   }
 
   /** Boot the audio graph. Must be called from a user gesture (autoplay policy). */
-  async start(): Promise<void> {
-    if (this.ctx) {
-      return;
-    }
+  start(): Promise<void> {
+    // UI startup and an MCP load can overlap. A context exists before its worklet does.
+    if (this.starting) return this.starting;
+    if (this.ctx) return Promise.resolve();
+    this.starting = this.startGraph()
+      .catch(async (error) => {
+        await this.dispose();
+        throw error;
+      })
+      .finally(() => { this.starting = null; });
+    return this.starting;
+  }
+
+  private async startGraph(): Promise<void> {
     const ctx = new AudioContext({ latencyHint: this.latencyHint });
     this.ctx = ctx;
 
@@ -455,16 +466,28 @@ export class Engine {
       [DeckKeys.eqMid, DeckKeys.eqMidKill, 1],
       [DeckKeys.eqHigh, DeckKeys.eqHighKill, 2],
     ];
+    let routedToStem=false
+    const updateStemEq=()=>{
+      const active=this.bus.get(grp,DeckKeys.stemEq)>0&&this.bus.get(grp,DeckKeys.hasStems)>0
+      if(routedToStem&&!active){
+        for(const k of [DeckKeys.stemGain1,DeckKeys.stemGain3,DeckKeys.stemGain0])this.bus.set(grp,k,1)
+      }
+      routedToStem=active
+    }
+    this.disconnects.push(this.bus.connect(grp,DeckKeys.stemEq,updateStemEq),this.bus.connect(grp,DeckKeys.hasStems,updateStemEq))
     for (const [knobKey, killKey, band] of eqBands) {
       const applyEq = () => {
         // a knob turned fully down is a kill too (Mixxx: the isolator's 0 is silence)
         const knob = this.bus.get(grp, knobKey);
         const killed = this.bus.get(grp, killKey) > 0.5 || knob <= 0.001;
-        g.setEq(band, eqKnobToDb(knob), killed);
+        if(this.bus.get(grp,DeckKeys.stemEq)>0&&this.bus.get(grp,DeckKeys.hasStems)>0){
+          g.setEq(band,0,false)
+          this.bus.set(grp,[DeckKeys.stemGain1,DeckKeys.stemGain3,DeckKeys.stemGain0][band]!,killed?0:Math.min(1,knob))
+        }else g.setEq(band, eqKnobToDb(knob), killed);
       };
       applyEq();
       this.disconnects.push(this.bus.connect(grp, knobKey, applyEq));
-      this.disconnects.push(this.bus.connect(grp, killKey, applyEq));
+      this.disconnects.push(this.bus.connect(grp, killKey, applyEq),this.bus.connect(grp,DeckKeys.stemEq,applyEq),this.bus.connect(grp,DeckKeys.hasStems,applyEq));
     }
 
     // crossfader: recompute this deck's contribution gain whenever crossfader,
@@ -496,6 +519,7 @@ export class Engine {
   }
 
   /** The output bus nodes, for the multi-device routing layer. Null until started. */
+  routeSend(node:AudioNode,unit:number,on:boolean){const fx=this.effectUnits[unit-1];if(!fx)throw Error("Start audio first");if(on)node.connect(fx.input);else node.disconnect(fx.input)}
   getBuses(): BusNodes | null {
     return this.buses;
   }
@@ -782,6 +806,10 @@ export class Engine {
   }
 
   /** Load a decoded track into a deck (ships sample data to the worklet via SAB). */
+  progressive(deck:number,buffer:SharedArrayBuffer,rate:number){
+    this.node?.port.postMessage({type:"progressive",deck,buffer,rate} satisfies EngineMessage)
+    const g=deckGroup(deck+1);for(const key of [DeckKeys.stemGain0,DeckKeys.stemGain1,DeckKeys.stemGain2,DeckKeys.stemGain3])this.bus.set(g,key,1)
+  }
   loadTrack(d: number, track: DecodedTrack): void {
     if (!this.node) {
       throw new Error('Engine not started');

@@ -123,7 +123,7 @@ export function autoCues(opts: {
 }
 
 /** Analyze deck `d` and write the cues into its EMPTY hotcue slots 1-8. Returns what it set. */
-export function applyAutoCues(bus: ControlBus, d: number): AutoCue[] {
+export function applyAutoCues(bus: ControlBus, d: number,offset=0,labels=""): AutoCue[] {
   const a = getDeckAudio(d);
   if (!a) throw new Error('load a track first');
   const g = deckGroup(d + 1);
@@ -138,7 +138,9 @@ export function applyAutoCues(bus: ControlBus, d: number): AutoCue[] {
   const cues = autoCues({ frames: a.frames, bars, energy: a.stems?.[0] ?? a.mix, vocals: a.stems?.[3] ?? null });
   const placed: AutoCue[] = [];
   let slot = 1;
-  for (const c of cues) {
+  for (const item of cues) {
+    if(labels&&!labels.toLowerCase().split(",").map(s=>s.trim()).includes(item.label.toLowerCase()))continue;
+    const c={...item,frame:Math.max(0,Math.min(a.frames-1,Math.round(item.frame+offset*240*a.sampleRate/(bus.get(g,DeckKeys.fileBpm)||120))))};
     while (slot <= 8 && bus.get(g, hotcueEnabledKey(slot)) > 0.5) slot++;
     if (slot > 8) break;
     bus.set(g, hotcuePositionKey(slot), c.frame);

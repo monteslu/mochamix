@@ -169,8 +169,20 @@ consumer.onChange(() => {
 });
 
 // ── render loop ──────────────────────────────────────────────────────────────
-const hasButterchurn = setupButterchurn();
-if (hasButterchurn) loadRandomPreset(0); // start on something immediately
+// A missing WebGL context must not prevent the video sync loop from starting.
+function useScope(error: unknown): void {
+  console.warn('[display] Visualizer unavailable, using oscilloscope', error);
+  viz = null;
+  document.body.classList.add('no-butterchurn');
+  fitViz();
+}
+
+try {
+  if (setupButterchurn()) loadRandomPreset(0);
+  else fitViz();
+} catch (error) {
+  useScope(error);
+}
 
 const scopeCtx = scope.getContext('2d');
 function drawScopeFallback(samples: Uint8Array): void {
@@ -258,8 +270,12 @@ function frame(now: number): void {
   }
 
   if (viz) {
-    applyDirective(directive, now);
-    viz.render();
+    try {
+      applyDirective(directive, now);
+      viz.render();
+    } catch (error) {
+      useScope(error);
+    }
   } else if (latestTime) {
     drawScopeFallback(latestTime);
   }

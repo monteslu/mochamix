@@ -1,3 +1,6 @@
+import { inside, readPlayer } from './player-usb.js';
+import { parseFile } from 'music-metadata';
+import { seratoTags } from './serato-tags.js';
 /**
  * Read the DJ library on a mounted drive into the neutral @dj/interop model, and import an
  * interop library into the MochaMix database (tracks, tempo/grid, cues with colors/labels,
@@ -6,30 +9,19 @@
  */
 
 import { readFile, readdir } from 'node:fs/promises';
+import { readSqliteLibrary } from './sqlite-library.js';
 import { join } from 'node:path';
 import {
   parseSeratoDatabase,
   seratoCrateToPlaylist,
   keyToCamelot,
-  CUE_KIND_TO_CUE_TYPE,
   secToFrames,
   readRekordboxUsb,
-  parseOpenLibrary,
-  writeOpenLibrary,
-  detectFormat,
-  parseRekordboxXml,
-  writeRekordboxXml,
-  parseTraktorNml,
-  writeTraktorNml,
-  parseItunesXml,
-  parseM3u,
-  writeM3u,
-  parseCsv,
-  writeCsv,
   type InteropLibrary,
   type InteropTrack,
-  type InteropCue,
 } from '@dj/interop';
+import { unnest, withCrateTracks, storedCues, exportTrack } from '../shared/library-files.js';
+export { parseLibraryFile, writeLibraryFile, type ExportFormat } from '../shared/library-files.js';
 import type { LibraryDb } from '@dj/db';
 import type { DjDrive } from '../shared/ipc.js';
 
@@ -56,10 +48,18 @@ async function readSerato(root: string): Promise<InteropLibrary> {
     const bytes = await readBytes(join(dir, 'Subcrates', f));
     if (bytes) playlists.push(seratoCrateToPlaylist(f, bytes, root));
   }
-  return { tracks, playlists };
+  const lib = withCrateTracks({ tracks, playlists });
+  for (const t of lib.tracks)
+    try {
+      const path = await inside(root, t.location);
+      const meta = await parseFile(path, { skipCovers: true });
+      const tags = seratoTags(path, Object.values(meta.native).flat());
+      if (tags.cues.length || tags.beatgrid?.length) Object.assign(t, tags);
+    } catch {
+      /* unavailable tracks remain in the crate */
+    }
+  return lib;
 }
-
-
 /** Read every DJ library on the drive and merge them (tracks de-duplicated by location). */
 export async function readDriveLibrary(drive: DjDrive): Promise<InteropLibrary> {
   const parts: InteropLibrary[] = [];
@@ -72,10 +72,45 @@ export async function readDriveLibrary(drive: DjDrive): Promise<InteropLibrary> 
       ),
     );
   }
+  if (drive.kinds.includes('onelibrary'))
+    try {
+      parts.push(await readPlayer(drive.root));
+    } catch (e) {
+      if (!parts.length) throw e;
+      console.warn(e);
+    }
   if (drive.kinds.includes('serato')) parts.push(await readSerato(drive.root));
+  if (drive.kinds.includes('engine')) {
+    try {
+      parts.push(await readSqliteLibrary(join(drive.root, 'Engine Library', 'Database2', 'm.db')));
+    } catch (e) {
+      if (!parts.length)
+        throw new Error('Cannot read Engine DJ Database2/m.db. ' + String(e), { cause: e });
+      console.warn('Engine DJ import skipped', e);
+    }
+  }
   const byLoc = new Map<string, InteropLibrary['tracks'][number]>();
-  for (const p of parts) for (const t of p.tracks) if (!byLoc.has(t.location)) byLoc.set(t.location, t);
-  return { tracks: [...byLoc.values()], playlists: parts.flatMap((p) => p.playlists) };
+  for (const p of parts)
+    for (const t of p.tracks) {
+      const old = byLoc.get(t.location);
+      if (!old) byLoc.set(t.location, t);
+      else {
+        if (!old.cues.length) old.cues = t.cues;
+        if (!old.beatgrid?.length) old.beatgrid = t.beatgrid;
+      }
+    }
+  const playlists = new Map<string, InteropLibrary['playlists'][number]>();
+  for (const list of parts.flatMap((p) => p.playlists)) {
+    const key = JSON.stringify([list.kind, list.path, list.name]);
+    const existing = playlists.get(key);
+    if (!existing) playlists.set(key, list);
+    else if (JSON.stringify(existing.trackLocations) !== JSON.stringify(list.trackLocations))
+      playlists.set(key + playlists.size, {
+        ...list,
+        name: list.name + ' (alternate ' + playlists.size + ')',
+      });
+  }
+  return { tracks: [...byLoc.values()], playlists: [...playlists.values()] };
 }
 
 export interface ImportSummary {
@@ -89,15 +124,15 @@ export interface ImportSummary {
  * grid/cue frames at. `prefix` names the imported playlists (e.g. the drive name).
  * Existing user edits win for fields the source does not carry.
  */
-export function importInterop(db: LibraryDb, lib: InteropLibrary, sampleRate: number, prefix = ''): ImportSummary {
+export function importInterop(
+  db: LibraryDb,
+  lib: InteropLibrary,
+  sampleRate: number,
+  prefix = '',
+): ImportSummary {
   let cueCount = 0;
   const idByLoc = new Map<string, number>();
   for (const t of lib.tracks) {
-    // rekordbox has no explicit main cue: like Mixxx, the earliest memory cue becomes it.
-    if (!t.cues.some((c) => c.kind === 'main')) {
-      const first = t.cues.filter((c) => c.kind === 'memory').sort((a, b) => a.startSec - b.startSec)[0];
-      if (first) t.cues = [...t.cues, { ...first, kind: 'main', index: -1 }];
-    }
     const filename = t.location.split('/').pop() ?? t.location;
     const id = db.upsertTrack({
       location: t.location,
@@ -119,7 +154,8 @@ export function importInterop(db: LibraryDb, lib: InteropLibrary, sampleRate: nu
       ...(t.color != null ? { color: t.color } : {}),
       ...(camelot ? { key: camelot } : {}),
     });
-    if (t.bpm && t.bpm > 0) {
+    const hasGrid = !!db.getSetting('grid:' + id);
+    if (!hasGrid && t.bpm && t.bpm > 0) {
       const firstBeat = t.firstBeatSec ?? t.beatgrid?.[0]?.startSec;
       db.setAnalysis(id, {
         bpm: t.bpm,
@@ -128,17 +164,14 @@ export function importInterop(db: LibraryDb, lib: InteropLibrary, sampleRate: nu
         bpmLocked: 1,
       });
     }
-    const rows = t.cues
-      .map((c) => {
-        const type = CUE_KIND_TO_CUE_TYPE[c.kind];
-        if (type == null) return null; // memory cues: no slot in our model yet
-        const position = secToFrames(c.startSec, sampleRate);
-        const length = c.endSec != null && c.endSec > c.startSec ? secToFrames(c.endSec, sampleRate) - position : 0;
-        return { type, position, length, hotcue: c.kind === 'hotcue' || c.kind === 'loop' ? c.index : -1, label: c.label ?? null, color: c.color ?? null };
-      })
-      .filter((r): r is NonNullable<typeof r> => r != null && (r.type !== 1 && r.type !== 4 ? true : r.hotcue >= 0));
-    if (rows.length) {
+    const rows = storedCues(t, sampleRate);
+    if (!hasGrid && t.beatgrid?.length) db.setSetting('grid:' + id, JSON.stringify(t.beatgrid));
+    if (rows.length && !db.getCues(id).length) {
       db.setCues(id, rows);
+      db.setSetting(
+        'originalCues:' + id,
+        JSON.stringify({ source: t.cues, saved: db.getCues(id) }),
+      );
       cueCount += rows.length;
     }
   }
@@ -160,36 +193,6 @@ export function importInterop(db: LibraryDb, lib: InteropLibrary, sampleRate: nu
   return { tracks: lib.tracks.length, cues: cueCount, playlists };
 }
 
-// ── Library files: import any supported format, export rekordbox / Traktor / M3U / CSV ──
-
-/** Parse a library/playlist file by content + name. */
-export function parseLibraryFile(name: string, bytes: Uint8Array, dir: string): InteropLibrary {
-  const fmt = detectFormat(name, bytes.subarray(0, 4096));
-  const text = () => new TextDecoder('utf-8').decode(bytes);
-  switch (fmt) {
-    case 'rekordbox-xml':
-      return parseRekordboxXml(text());
-    case 'traktor-nml':
-      return parseTraktorNml(text());
-    case 'itunes-xml':
-      return parseItunesXml(text());
-    case 'm3u':
-      return parseM3u(text(), { baseDir: dir, name: name.replace(/\.[^.]+$/, '') });
-    case 'csv':
-      return parseCsv(text(), { name: name.replace(/\.[^.]+$/, '') });
-    case 'serato-crate':
-      return { tracks: [], playlists: [seratoCrateToPlaylist(name, bytes, '/')] };
-    case 'serato-database':
-      return { tracks: parseSeratoDatabase(bytes, '/'), playlists: [] };
-    case 'mochamix-library':
-      return parseOpenLibrary(text());
-    default:
-      throw new Error(`Unrecognized library file: ${name}`);
-  }
-}
-
-const CUE_TYPE_TO_KIND: Record<number, InteropCue['kind']> = { 1: 'hotcue', 2: 'main', 4: 'loop', 6: 'intro', 7: 'outro' };
-
 /** The MochaMix library (or one playlist/crate) as an interop library. */
 export function exportInterop(
   db: LibraryDb,
@@ -207,66 +210,50 @@ export function exportInterop(
   for (const r of rows) {
     if (seen.has(r.id)) continue;
     seen.add(r.id);
-    const cues: InteropCue[] = db.getCues(r.id).flatMap((c) => {
-      const kind = CUE_TYPE_TO_KIND[c.type];
-      if (!kind) return [];
-      const startSec = c.position / sampleRate;
-      return [
-        {
-          kind,
-          index: kind === 'hotcue' || kind === 'loop' ? c.hotcue : -1,
-          startSec,
-          ...(c.length > 0 ? { endSec: (c.position + c.length) / sampleRate } : {}),
-          ...(c.label ? { label: c.label } : {}),
-          ...(c.color != null ? { color: c.color } : {}),
-        },
-      ];
-    });
-    tracks.push({
-      location: r.location,
-      ...(r.title ? { title: r.title } : {}),
-      ...(r.artist ? { artist: r.artist } : {}),
-      ...(r.album ? { album: r.album } : {}),
-      ...(r.genre ? { genre: r.genre } : {}),
-      ...(r.comment ? { comment: r.comment } : {}),
-      ...(r.year && Number(r.year) ? { year: Number(r.year) } : {}),
-      ...(r.rating ? { rating: r.rating } : {}),
-      ...(r.bpm > 0 ? { bpm: r.bpm } : {}),
-      ...(r.key ? { key: r.key } : {}),
-      ...(r.duration ? { durationSec: r.duration } : {}),
-      ...(r.color != null ? { color: r.color } : {}),
-      ...(r.bpm > 0 && r.firstBeatFrame >= 0 ? { firstBeatSec: r.firstBeatFrame / sampleRate } : {}),
-      ...(r.timesPlayed ? { playCount: r.timesPlayed } : {}),
-      cues,
-    });
+    tracks.push(prepared(db, r.id, sampleRate));
   }
   const playlists: InteropLibrary['playlists'] = [];
   if (scope.playlistId != null || scope.crateId != null) {
-    playlists.push({ name: 'MochaMix export', path: [], trackLocations: rows.map((r) => r.location), kind: 'playlist' });
+    playlists.push({
+      name: 'MochaMix export',
+      path: [],
+      trackLocations: rows.map((r) => r.location),
+      kind: 'playlist',
+    });
   } else {
     for (const p of db.listPlaylists()) {
-      playlists.push({ name: p.name, path: [], trackLocations: db.playlistTracks(p.id).map((t) => t.location), kind: 'playlist' });
+      playlists.push({
+        ...unnest(p.name),
+        trackLocations: db.playlistTracks(p.id).map((t) => t.location),
+        kind: 'playlist',
+      });
     }
     for (const c of db.listCrates()) {
-      playlists.push({ name: c.name, path: [], trackLocations: db.crateTracks(c.id).map((t) => t.location), kind: 'crate' });
+      playlists.push({
+        ...unnest(c.name),
+        trackLocations: db.crateTracks(c.id).map((t) => t.location),
+        kind: 'crate',
+      });
     }
   }
   return { tracks, playlists };
 }
 
-export type ExportFormat = 'rekordbox-xml' | 'traktor-nml' | 'm3u' | 'csv' | 'mochamix-json';
-
-export function writeLibraryFile(lib: InteropLibrary, format: ExportFormat): string {
-  switch (format) {
-    case 'mochamix-json':
-      return writeOpenLibrary(lib);
-    case 'rekordbox-xml':
-      return writeRekordboxXml(lib);
-    case 'traktor-nml':
-      return writeTraktorNml(lib);
-    case 'm3u':
-      return writeM3u(lib.playlists[0] ?? { name: 'MochaMix', path: [], trackLocations: lib.tracks.map((t) => t.location), kind: 'playlist' }, lib.tracks);
-    case 'csv':
-      return writeCsv(lib.playlists[0] ?? { name: 'MochaMix', path: [], trackLocations: lib.tracks.map((t) => t.location), kind: 'playlist' }, lib.tracks);
+export function prepared(db: LibraryDb, id: number, sampleRate: number) {
+  const row = db.getTrack(id);
+  if (!row) throw Error('Track missing');
+  const cues = db.getCues(id),
+    track = exportTrack(row, cues, sampleRate);
+  const original = JSON.parse(db.getSetting('originalCues:' + id) || 'null');
+  if (original && JSON.stringify(original.saved) === JSON.stringify(cues))
+    track.cues = original.source;
+  const grid = db.getSetting('grid:' + id);
+  if (grid) {
+    track.beatgrid = JSON.parse(grid);
+    if (track.beatgrid?.length) {
+      track.bpm = track.beatgrid[0]!.bpm;
+      track.firstBeatSec = track.beatgrid[0]!.startSec;
+    }
   }
+  return track;
 }

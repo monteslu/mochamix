@@ -161,6 +161,7 @@ export type EngineMessage =
   | EngineInitMessage
   | LoadTrackMessage
   | LoadStemsMessage
+  | {type:"progressive", deck:number, buffer:SharedArrayBuffer,rate:number}
   | EjectMessage
   | SeekMessage
   | SeekByMessage
