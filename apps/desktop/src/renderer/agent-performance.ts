@@ -1,3 +1,5 @@
+import { mixWindow } from './mix-window.js';
+import { getDeckTrack } from './deck-state.js';
 import { EFFECT_CATALOG, type Engine } from '@dj/audio-engine';
 import {
   deck,
@@ -52,6 +54,14 @@ export function createPerformance(bus: ControlBus, engine: Engine) {
   }
   return {
     audience,
+    mixWindow(a: PerformanceArgs['mixWindow']) {
+      const g = channel(a.deck, true);
+      const track = getDeckTrack(a.deck - 1);
+      return {
+        deck: a.deck, title: track.title,
+        ...mixWindow(key => bus.get(g, key), track.hotcueLabels, a.bars ?? 8),
+      };
+    },
     title: (n: number) => getDeckAudio(n - 1)?.title,
     async scratch(a: PerformanceArgs['scratch']) {
       const g = channel(a.deck);

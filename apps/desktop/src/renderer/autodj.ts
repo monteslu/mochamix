@@ -1,4 +1,16 @@
-import {save,sections,scopeIds,saved,marks,matches,pair,type Rule} from './preparation.js'
+import {
+  planSet,
+  dynamics,
+  identity,
+  phraseProfile,
+  rehearse,
+  phaseMiss,
+  type ProgramTrack,
+  type Direction,
+  type Memory,
+  type Brief,
+} from './director.js';
+import { save, sections, scopeIds, saved, marks, matches, pair, type Rule } from './preparation.js';
 /**
  * Auto DJ (Mixxx's, plus beat-aware transitions): plays a queue of library tracks hands-free.
  * The playing deck is the "out" deck; the next queued track is pre-loaded on the other deck.
@@ -38,12 +50,13 @@ import {
 } from './smart-dj.js';
 
 export interface AutoDjDeps {
-  library: () => Promise<Candidate[]>;
+  library: () => Promise<ProgramTrack[]>;
+  scratch?: (deck: number, stop: boolean) => Promise<unknown>;
   radar: (seed: number) => Promise<Array<{ track: Candidate; score: number }>>;
 
   bus: ControlBus;
   /** Load library track `id` onto deck `d` (resolves when it is on the deck). */
-  load: (d: number, id: number) => Promise<void>;
+  load: (d: number, id: number, accept?: () => boolean) => Promise<void>;
   /** Persist the queue. */
   save: (queue: number[]) => void;
   now?: () => number;
@@ -77,6 +90,254 @@ export class AutoDj {
   favorite: number | null = null;
   suggestion: PickResult | null = null;
   message = '';
+  linkStatus = 'Disconnected';
+  linkProject = '';
+  private linkedId = '';
+  private linkSession = '';
+  private linkTimer?: ReturnType<typeof setInterval>;
+  private polling = false;
+  private ack?: string;
+  private result?: string;
+  async link(a: {
+    op: 'connect' | 'disconnect' | 'status' | 'edit';
+    bpm?: number;
+    deck?: number;
+    bars?: number;
+  }) {
+    if (!window.dj.liveLink) throw Error('Live delivery needs the desktop app');
+    if (a.op === 'disconnect' || a.op === 'connect') {
+      this.unlink();
+      if (a.op === 'connect') {
+        this.linkSession = crypto.randomUUID();
+        this.linkTimer = setInterval(() => void this.heartbeat(), 1500);
+        await this.heartbeat();
+      }
+    }
+    if (a.op === 'edit') {
+      if (!this.linkedId) throw Error('Connect to Cheerion before requesting a mix');
+      return window.dj.liveLink({
+        op: 'edit',
+        projectId: this.linkedId,
+        bpm: a.bpm,
+        bars: a.bars,
+        deck: a.deck,
+      });
+    }
+    return { connected: !!this.linkedId, project: this.linkProject, status: this.linkStatus };
+  }
+  private unlink() {
+    clearInterval(this.linkTimer);
+    this.linkSession = this.linkedId = this.linkProject = '';
+    this.linkStatus = 'Disconnected';
+    this.ack = this.result = undefined;
+    this.notify();
+  }
+  private async heartbeat() {
+    if (this.polling || !this.linkSession) return;
+    this.polling = true;
+    const session = this.linkSession;
+    try {
+      const { bus } = this.deps;
+      const d = this.enabled()
+        ? this.outDeck
+        : bus.get(this.g(1), DeckKeys.play) &&
+            (!bus.get(this.g(0), DeckKeys.play) || bus.get(MASTER, MasterKeys.crossfader) > 0)
+          ? 1
+          : 0;
+      const reply = await window.dj.liveLink!({
+        op: 'poll',
+        session,
+        deck: d + 1,
+        track: getDeckTrack(d).title?.slice(0, 512) ?? '',
+        ack: this.ack,
+        result: this.result,
+      });
+      if (session !== this.linkSession) return;
+      this.linkStatus = reply.progress || 'Connected';
+      this.linkedId = reply.projectId ?? '';
+      this.linkProject = reply.project ?? '';
+      const cmd = reply.command;
+      if (!cmd || cmd.id === this.ack) return;
+      this.ack = cmd.id;
+      try {
+        if (cmd.op === 'deliver' && cmd.trackId) {
+          const target = cmd.deck ? cmd.deck - 1 : 1 - d;
+          const g = this.g(target);
+          const free = () =>
+            session === this.linkSession &&
+            !this.enabled() &&
+            !this.mixing &&
+            !bus.get(g, DeckKeys.play) &&
+            !bus.get(g, DeckKeys.scratching) &&
+            !bus.get(g, DeckKeys.trackLoaded);
+          if (this.enabled()) {
+            this.add([cmd.trackId]);
+            this.result = 'Gig edit added to Auto DJ';
+          } else if (free() && !bus.get(g, DeckKeys.loading)) {
+            await this.deps.load(target, cmd.trackId, free);
+            this.result = 'Gig edit loaded on deck ' + (target + 1);
+          } else this.result = 'Deck busy. Gig edit saved to library.';
+        } else if (cmd.op === 'next') {
+          if (!this.enabled() || this.mixing) throw Error('Start Auto DJ and wait for a free deck');
+          void this.transition();
+          this.result = 'Mix requested';
+        } else if (['like', 'dislike', 'ease', 'build', 'steady'].includes(cmd.op)) {
+          const rating = cmd.op === 'like' ? 1 : cmd.op === 'dislike' ? -1 : undefined;
+          const trackId = getDeckTrack(d).libraryId;
+          if (rating && trackId)
+            await window.dj.gig?.({
+              op: 'rate',
+              rating,
+              trackId,
+              bpm: bus.get(this.g(d), DeckKeys.bpm),
+            });
+          await this.direct({
+            op: 'feedback',
+            rating,
+            energy: rating ? undefined : (cmd.op as Energy),
+          });
+          this.result = 'Received ' + cmd.op;
+        }
+      } catch (e) {
+        this.result = String(e).slice(0, 500);
+      }
+    } catch (e) {
+      if (session === this.linkSession) {
+        this.linkedId = '';
+        this.linkStatus = String(e);
+      }
+    } finally {
+      this.polling = false;
+      this.notify();
+    }
+  }
+  private brief?: Brief;
+  private startedAt = 0;
+  private lastSong?: number;
+  private lastTransition?: number;
+  private recovery = '';
+  private memory = saved<Memory>('director-taste', { songs: {}, pairs: {} });
+  async direct(request: Direction) {
+    const a = this.outDeck,
+      b = this.inDeck();
+    if (request.op === 'status')
+      return {
+        brief: this.brief,
+        queue: this.queue,
+        recovery: this.recovery,
+        mixing: this.mixing,
+        deck: a + 1,
+        track: getDeckTrack(a).title,
+      };
+    if (request.op === 'reset') {
+      this.brief = undefined;
+      this.memory = { songs: {}, pairs: {} };
+      save('director-taste', this.memory);
+      return { reset: true };
+    }
+    if (request.op === 'rehearse') return this.testMix(a, b);
+    if (this.mixing || this.starting) throw Error('Wait for the current handoff');
+    const rev = this.revision;
+    const library = await this.deps.library();
+    const rule = saved<Rule | null>('source', null),
+      ids = await scopeIds(rule);
+    if (rev !== this.revision || this.mixing || this.starting)
+      throw Error('Queue changed. Plan again.');
+    const current = [a, b].find((d) => this.deps.bus.get(this.g(d), DeckKeys.play));
+    const seed =
+      current == null ? undefined : library.find((t) => t.id === getDeckTrack(current).libraryId);
+    const brief = structuredClone(request.brief ?? this.brief);
+    if (request.op === 'feedback') {
+      if (request.rating && seed) {
+        const name = identity(seed),
+          last = library.find((t) => t.id === this.lastTransition);
+        this.memory.songs[name] = (this.memory.songs[name] ?? 0) + Math.sign(request.rating);
+        if (seed.genre) {
+          const genres = (this.memory.genres ??= {});
+          const genre = JSON.stringify(seed.genre.toLowerCase());
+          genres[genre] = (genres[genre] ?? 0) + Math.sign(request.rating);
+        }
+        if (last && seed.id === this.lastSong) {
+          const key = identity(last) + name;
+          this.memory.pairs[key] = (this.memory.pairs[key] ?? 0) + Math.sign(request.rating);
+        }
+        save('director-taste', this.memory);
+      }
+      if (!brief) {
+        if (request.energy) this.setEnergy(request.energy);
+        return { energy: this.energy, planned: false };
+      }
+      if (request.energy) brief.curve = [request.energy];
+      if (this.startedAt)
+        brief.minutes = Math.max(1, brief.minutes - (Date.now() - this.startedAt) / 60000);
+    }
+    if (!brief) throw Error('Supply a set brief');
+    const pool = library.filter((t) => !rule || (matches(t, rule) && (!ids || ids.has(t.id))));
+    const result = planSet(
+      pool,
+      brief,
+      this.memory,
+      this.deps.bus.get(AUTODJ, AutoDjKeys.transition),
+      seed,
+      this.enabled() ? this.heard : new Set(),
+    );
+    if (request.op !== 'plan' && result.set.length) {
+      this.brief = brief;
+      this.startedAt = this.enabled() ? Date.now() : 0;
+      this.smart = true;
+      this.energy = brief.curve[0]!;
+      this.setQueue(result.set.map((x) => x.id));
+    }
+    return result;
+  }
+  private testMix(a: number, b: number) {
+    const left = getDeckAudio(a),
+      right = getDeckAudio(b);
+    if (!left || !right) throw Error('Load two decks to rehearse');
+    const x = this.timing(a),
+      y = this.timing(b),
+      fixed = pair(a, b);
+    const seconds = Math.min(
+      fixed?.seconds ?? this.deps.bus.get(AUTODJ, AutoDjKeys.transition),
+      x.duration - x.seconds,
+      y.duration,
+    );
+    const ratio = x.bpm / y.bpm;
+    const grid =
+      Math.abs(ratio - 1) < 0.1 &&
+      [a, b].every(
+        (d) =>
+          this.deps.bus.get(this.g(d), DeckKeys.firstBeatFrame) >= 0 &&
+          !this.deps.bus.get(this.g(d), DeckKeys.variableTempo),
+      );
+    const profile = phraseProfile(marks(b));
+    const entries = fixed
+      ? [fixed.into]
+      : [
+          0,
+          ...profile
+            .filter((x) => x.at < y.duration * 0.35 && x.role !== 'release')
+            .map((x) => x.at),
+        ];
+    return {
+      grid,
+      profile,
+      outgoing: phraseProfile(marks(a)),
+      levels: [dynamics(left, x.bpm), dynamics(right, y.bpm)],
+      seconds,
+      tests:
+        seconds > 0
+          ? rehearse(
+              left,
+              right,
+              Math.max(x.seconds, fixed?.out ?? x.duration - seconds),
+              entries,
+              seconds,
+              grid ? ratio : 1,
+            )
+          : [],
+    };
+  }
   private heard = new Set<number>();
   private session = 0;
   private revision = 0;
@@ -199,30 +460,38 @@ export class AutoDj {
     if (this.enabled() && !this.starting && !this.mixing)
       void this.schedule((s) => this.prepare(this.inDeck(), s).then(() => {}));
   }
-  private async select(seed: number | null,exclude:number[]=[] ) {
+  private async select(seed: number | null, exclude: number[] = []) {
     const [tracks, ranked] = await Promise.all([
       this.deps.library(),
       seed === null ? [] : this.deps.radar(seed),
     ]);
-    const rule=saved<Rule|null>('source',null)
-    const ids=await scopeIds(rule)
-    const pool=rule?tracks.filter(t=>t.id===seed||matches(t,rule)&&(!ids||ids.has(t.id))):tracks
-    const choose=(heard:Set<number>)=>pickTrack(
-      pool,
-      seed,
-      heard,
-      this.energy,
-      this.favorite,
-      new Map(ranked.map((r) => [r.track.id, r.score])),
-    );
-    const pick=choose(new Set([...this.heard,...exclude]))
-    if(pick)return pick
-    if(saved('repeat',false)){
-     const again=choose(new Set(exclude))
-     if(again){this.heard.clear();return again}
+    const rule = saved<Rule | null>('source', null);
+    const ids = await scopeIds(rule);
+    const pool = rule
+      ? tracks.filter((t) => t.id === seed || (matches(t, rule) && (!ids || ids.has(t.id))))
+      : tracks;
+    const choose = (heard: Set<number>) =>
+      pickTrack(
+        pool,
+        seed,
+        heard,
+        this.energy,
+        this.favorite,
+        new Map(ranked.map((r) => [r.track.id, r.score])),
+      );
+    const pick = choose(new Set([...this.heard, ...exclude]));
+    if (pick) return pick;
+    if (saved('repeat', false)) {
+      const again = choose(new Set(exclude));
+      if (again) {
+        this.heard.clear();
+        return again;
+      }
     }
-    const track=tracks.find(t=>t.id===saved('reserve',0)&&t.id!==seed&&!exclude.includes(t.id))
-    return track?{track,why:['Reserve']}:null
+    const track = tracks.find(
+      (t) => t.id === saved('reserve', 0) && t.id !== seed && !exclude.includes(t.id),
+    );
+    return track ? { track, why: ['Reserve'] } : null;
   }
   private async prepare(d: number, session: number): Promise<number | undefined> {
     let failures = 0;
@@ -230,12 +499,24 @@ export class AutoDj {
     while (this.active(session)) {
       const rev = this.revision;
       const seed = d === this.outDeck ? null : getDeckTrack(this.outDeck).libraryId;
-      const threshold=saved('refill',0)
-      if(this.smart&&threshold>0&&this.queue.length<threshold&&!this.suggestion){
-        const next=await this.select(this.queue.at(-1)??seed,this.queue)
-        if(!this.active(session))return
-        if(rev!==this.revision)continue
-        if(next){this.queue.push(next.track.id);this.deps.save(this.queue);this.notify();continue}
+      if (this.brief && !this.queue.length) return;
+      const threshold = saved('refill', 0);
+      if (
+        !this.brief &&
+        this.smart &&
+        threshold > 0 &&
+        this.queue.length < threshold &&
+        !this.suggestion
+      ) {
+        const next = await this.select(this.queue.at(-1) ?? seed, this.queue);
+        if (!this.active(session)) return;
+        if (rev !== this.revision) continue;
+        if (next) {
+          this.queue.push(next.track.id);
+          this.deps.save(this.queue);
+          this.notify();
+          continue;
+        }
       }
       if (this.smart && !this.queue.length && !this.suggestion) {
         const pick = await this.select(seed);
@@ -256,6 +537,12 @@ export class AutoDj {
         } catch (e) {
           if (!this.active(session)) return;
           if (rev !== this.revision) continue;
+          if (this.brief && this.queue.length > 1 && ++failures <= 3) {
+            this.queue.shift();
+            this.deps.save(this.queue);
+            this.recovery = 'Skipped unavailable track';
+            continue;
+          }
           if (!this.suggestion || ++failures >= 3) throw e;
           this.heard.add(id);
           this.suggestion = null;
@@ -266,14 +553,16 @@ export class AutoDj {
       if (rev !== this.revision) continue;
       if (!bus.get(g, DeckKeys.trackLoaded) || getDeckTrack(d).libraryId !== id)
         throw new Error('The next track did not load.');
-      if(this.smart&&!marks(d).length&&typeof localStorage!=='undefined'){
-        const labels=sections(bus,d)
-        if(labels.length)save('marks/'+id,labels)
+      if (this.smart && !marks(d).length && typeof localStorage !== 'undefined') {
+        const labels = sections(bus, d);
+        if (labels.length) save('marks/' + id, labels);
       }
       return id;
     }
   }
   private consume(id: number) {
+    this.lastTransition = this.lastSong;
+    this.lastSong = id;
     this.heard.add(id);
     if (this.queue[0] === id) {
       this.queue.shift();
@@ -286,6 +575,7 @@ export class AutoDj {
     const { bus } = this.deps;
     this.session++;
     this.heard.clear();
+    this.startedAt = Date.now();
     this.suggestion = null;
     this.message = '';
     this.starting = true;
@@ -328,11 +618,12 @@ export class AutoDj {
         outroEndSec: seconds(bus.get(g, MarkerKeys.outroEndPosition)),
       },
     );
-    const plan=pair(this.outDeck,this.inDeck())
-    const limit=saved('limit',0)
-    if(plan)at=Math.min(dur-plan.seconds,plan.out)
-    else if(this.smart)at=Math.min(at,marks(this.outDeck).find(x=>x.label==='Outro')?.at??at)
-    if(limit>0)at=Math.min(at,limit)
+    const plan = pair(this.outDeck, this.inDeck());
+    const limit = saved('limit', 0);
+    if (plan) at = Math.min(dur - plan.seconds, plan.out);
+    else if (this.smart)
+      at = Math.min(at, marks(this.outDeck).find((x) => x.label === 'Outro')?.at ?? at);
+    if (limit > 0) at = Math.min(at, limit);
     if (bus.get(g, DeckKeys.playPosition) * dur >= at || !bus.get(g, DeckKeys.play))
       void this.transition();
   }
@@ -376,8 +667,8 @@ export class AutoDj {
       }
       const ag = this.g(a),
         bg = this.g(b);
-      const plan=pair(a,b)
-      const seconds = plan?.seconds??bus.get(AUTODJ, AutoDjKeys.transition);
+      const plan = pair(a, b);
+      const seconds = plan?.seconds ?? bus.get(AUTODJ, AutoDjKeys.transition);
       const rev = this.revision;
       const out = this.timing(a);
       if (
@@ -399,10 +690,33 @@ export class AutoDj {
         bus.get(bg, DeckKeys.scratching)
       )
         throw new Error('Incoming deck changed. Auto DJ stopped.');
+      const preview =
+        this.smart && seconds > 0 && getDeckAudio(a) && getDeckAudio(b) ? this.testMix(a, b) : null;
+      const choice = preview?.tests[0];
+      if (choice?.silent && bus.get(ag, DeckKeys.play)) {
+        this.consume(id);
+        this.mixing = false;
+        this.recovery = 'Skipped silent entry';
+        this.refresh();
+        return;
+      }
       const intro = bus.get(bg, MarkerKeys.introStartPosition);
       const frames = bus.get(bg, DeckKeys.trackSamples);
       const skip = bus.get(AUTODJ, AutoDjKeys.mode) === 2;
-      bus.set(bg, DeckKeys.playPosition, plan?plan.into/bus.get(bg,DeckKeys.duration):skip && intro > 0 && frames > 0 ? intro / frames : this.smart?(marks(b).find(m=>m.label==="Intro")?.at??0)/bus.get(bg,DeckKeys.duration):0);
+      bus.set(
+        bg,
+        DeckKeys.playPosition,
+        plan
+          ? plan.into / bus.get(bg, DeckKeys.duration)
+          : this.smart && choice && !skip
+            ? choice.into / bus.get(bg, DeckKeys.duration)
+            : skip && intro > 0 && frames > 0
+              ? intro / frames
+              : this.smart
+                ? (marks(b).find((m) => m.label === 'Intro')?.at ?? 0) /
+                  bus.get(bg, DeckKeys.duration)
+                : 0,
+      );
       const side = a === 0 ? -1 : 1;
       if (seconds < 0) {
         bus.set(ag, DeckKeys.play, 0);
@@ -414,8 +728,17 @@ export class AutoDj {
         bus.set(MASTER, MasterKeys.crossfader, -side);
         bus.set(bg, DeckKeys.play, 1);
       } else {
+        const ok = await this.blend(session, a, b, seconds, preview?.grid);
+        if (!this.active(session)) return;
+        if (!ok) {
+          this.heard.add(id);
+          if (this.queue[0] === id) this.queue.shift();
+          this.deps.save(this.queue);
+          this.mixing = false;
+          this.refresh();
+          return;
+        }
         this.consume(id);
-        await this.blend(session, a, b, seconds);
       }
       if (!this.active(session)) return;
       this.outDeck = b;
@@ -426,14 +749,19 @@ export class AutoDj {
     });
   }
 
-  private async blend(session: number, a: number, b: number, seconds: number) {
+  private async blend(session: number, a: number, b: number, seconds: number, grid = true) {
     const { bus } = this.deps;
     const ag = this.g(a),
       bg = this.g(b);
     const left = this.timing(a),
       right = this.timing(b);
     const side = a === 0 ? -1 : 1;
-    const close = pair(a,b)?.strategy!=="natural" && left.bpm > 0 && right.bpm > 0 && Math.abs(left.bpm / right.bpm - 1) < 0.1;
+    const close =
+      grid &&
+      pair(a, b)?.strategy !== 'natural' &&
+      left.bpm > 0 &&
+      right.bpm > 0 &&
+      Math.abs(left.bpm / right.bpm - 1) < 0.1;
     // Don't fight another tempo owner or a manual pitch slider.
     const free = (g: string) =>
       !bus.get(g, DeckKeys.syncEnabled) &&
@@ -465,8 +793,23 @@ export class AutoDj {
     const initial = [ag, bg].map((g) => ({
       bass: bus.get(g, bass),
       voice: bus.get(g, voice),
+      music: bus.get(g, DeckKeys.stemGain2),
       lock: bus.get(g, DeckKeys.keylock),
     }));
+    const creative =
+      this.brief?.creative &&
+      close &&
+      duration > 3 &&
+      !bus.get(ag, DeckKeys.loopEnabled) &&
+      !bus.get(ag, DeckKeys.scratching);
+    const size = bus.get(ag, DeckKeys.beatloopSize),
+      filter = bus.get(ag, DeckKeys.quickEffectSuper),
+      fx = bus.get(ag, DeckKeys.quickEffectEnabled);
+    let rolled = false,
+      spun = false,
+      misses = 0,
+      resynced = false,
+      abortAt = Infinity;
     this.message = [
       adapt ? 'Tempo glide' : close ? 'Beat sync' : 'Crossfade',
       bothStems ? 'bass stems' : 'bass EQ',
@@ -493,7 +836,52 @@ export class AutoDj {
       let bpmA = left.bpm,
         bpmB = right.bpm;
       while (this.active(session)) {
-        const x = Math.min(1, (now() - start) / (duration * 1000));
+        const elapsed = now() - start;
+        const x = Math.min(1, elapsed / (duration * 1000));
+        if (elapsed > 200 && !bus.get(bg, DeckKeys.play) && bus.get(ag, DeckKeys.play)) {
+          bus.set(MASTER, MasterKeys.crossfader, side);
+          this.recovery = 'Kept outgoing deck after incoming playback stopped';
+          return false;
+        }
+        if (adapt && elapsed > 350 && x < 0.7 && !rolled) {
+          const beat = (d: number) => {
+            const g = this.g(d),
+              sr = bus.get(g, DeckKeys.trackSampleRate);
+            return (
+              ((this.timing(d).seconds - bus.get(g, DeckKeys.firstBeatFrame) / sr) *
+                bus.get(g, DeckKeys.fileBpm)) /
+              60
+            );
+          };
+          misses = phaseMiss(beat(a), beat(b)) ? misses + 1 : 0;
+          if (misses >= 5) {
+            if (!resynced) {
+              bus.set(bg, DeckKeys.syncRequest, 1);
+              resynced = true;
+              misses = 0;
+              this.recovery = 'Re-aligned drifting entry';
+            } else {
+              abortAt = Math.min(abortAt, elapsed + 400);
+              this.recovery = 'Shortened blend after persistent grid drift';
+            }
+          }
+        }
+        if (creative) {
+          if (!fx) {
+            bus.set(ag, DeckKeys.quickEffectEnabled, 1);
+            bus.set(ag, DeckKeys.quickEffectSuper, 0.5 + 0.31 * x);
+          }
+          if (!rolled && x > 0.45 && x < 0.65) {
+            bus.set(ag, DeckKeys.beatloopSize, 0.5);
+            bus.set(ag, DeckKeys.beatlooprollActivate, 1);
+            rolled = true;
+          }
+          if (rolled && x >= 0.65) bus.set(ag, DeckKeys.beatlooprollActivate, 0);
+          if (!spun && x > 0.74 && x < 0.9 && this.deps.scratch) {
+            spun = true;
+            void this.deps.scratch(a + 1, false).catch(() => {});
+          }
+        }
         if (adapt) {
           // Smooth changes between measured bars. Taper correction at each
           // endpoint so the last deck lands at its own natural playback rate.
@@ -504,22 +892,40 @@ export class AutoDj {
           bus.set(ag, DeckKeys.rateRatioOverride, ratio(bpmA));
           bus.set(bg, DeckKeys.rateRatioOverride, ratio(bpmB));
         }
-        const gains = handoff(x);
+        const progress = Math.min(1, Math.max(x, 1 - (abortAt - elapsed) / 400));
+        const gains = handoff(progress);
         bus.set(ag, bass, initial[0]!.bass * gains.bassOut);
         bus.set(bg, bass, initial[1]!.bass * gains.bassIn);
-        if (clash) {
+        if (creative && bothStems) {
+          // Keep the lead over the incoming backing until the last third.
+          const fade = (start: number) => Math.max(0, Math.min(1, (progress - start) * 6));
+          bus.set(ag, DeckKeys.stemGain2, initial[0]!.music * (1 - fade(0.17)));
+          bus.set(ag, voice, initial[0]!.voice * (1 - fade(0.56)));
+          bus.set(bg, voice, initial[1]!.voice * fade(0.73));
+        } else if (clash) {
           bus.set(ag, voice, initial[0]!.voice * gains.voiceOut);
           bus.set(bg, voice, initial[1]!.voice * gains.voiceIn);
         }
-        bus.set(MASTER, MasterKeys.crossfader, side * (1 - 2 * x));
-        if (x >= 1) break;
+        bus.set(MASTER, MasterKeys.crossfader, side * (1 - 2 * progress));
+        if (progress >= 1) break;
         await sleep(25);
       }
       if (this.active(session)) bus.set(ag, DeckKeys.play, 0);
+      return true;
     } finally {
+      if (rolled) {
+        bus.set(ag, DeckKeys.beatlooprollActivate, 0);
+        bus.set(ag, DeckKeys.beatloopSize, size);
+      }
+      if (spun) void this.deps.scratch?.(a + 1, true);
+      if (creative && !fx) {
+        bus.set(ag, DeckKeys.quickEffectEnabled, fx);
+        bus.set(ag, DeckKeys.quickEffectSuper, filter);
+      }
       [ag, bg].forEach((g, i) => {
         bus.set(g, bass, initial[i]!.bass);
-        if (clash) bus.set(g, voice, initial[i]!.voice);
+        if (creative && bothStems && i === 0) bus.set(g, DeckKeys.stemGain2, initial[0]!.music);
+        if (clash || (creative && bothStems)) bus.set(g, voice, initial[i]!.voice);
         if (adapt) {
           bus.set(g, DeckKeys.rateRatioOverride, 0);
           bus.set(g, DeckKeys.keylock, initial[i]!.lock);
@@ -528,6 +934,7 @@ export class AutoDj {
     }
   }
   dispose() {
+    this.unlink();
     this.stop();
     for (const off of this.offs) off();
   }

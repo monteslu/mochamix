@@ -1,3 +1,4 @@
+import {embeddedKara} from '../shared/kara.js'
 /**
  * Browser implementation of the DjApi (the surface normally provided by the
  * Electron preload over IPC). Lets the whole renderer run in a plain browser —
@@ -269,8 +270,9 @@ export function makeBrowserDj(demo?: {
     };
   };
 
+  const collection=browserLibrary(lib,webCues)
   return {
-    ...browserLibrary(lib, webCues),
+    ...collection,
     // Web demo: open your own audio via a file picker. Reads the file in-browser, adds a
     // library row, and returns it for loading. Uploaded files run live separation if the
     // user generates stems (with the perf warning).
@@ -287,6 +289,10 @@ export function makeBrowserDj(demo?: {
         isStem: /\.stem\.mp4$/i.test(file.name),
       };
       uploads.set(id, loaded);
+      if(/\.(m4a|mp4)$/i.test(file.name)){
+        const lines=embeddedKara(data)
+        if(lines.length)await collection.librarySetLyrics(id,{source:'kara',lines})
+      }
       lib.set(id, {
         ...track(id, name, name, '', '', 0, '', 0),
         location: `upload://${id}`,

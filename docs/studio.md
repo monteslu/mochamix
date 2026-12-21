@@ -23,3 +23,23 @@ Open **Studio** in the top bar. The browser and Electron share the player, edito
 - The browser can also record WebM video with the master. Use local video files and keep them aligned to deck audio. The video renderer follows the crossfader. Timed captions use seconds followed by text, one entry per line. Reviewing a flagged word changes captions only. Use censor or vocal actions for the audio.
 
 See the [controller inventory](controllers.md) for testing steps and mappings. Labels, gain fallback, cue suggestions and tempo classes are estimates. Confirm before using them live.
+
+## Run a set from Show
+
+Open **Set planner and live direction** in **Studio → Show**. Start with a short preview using tracks that have known durations. For example, enter a club, a crowd that likes disco and funk, 30 minutes, and **Warm up, peak, ease off**. Check the estimated length and track order. **Replace Auto DJ queue** replaces the pending tracks. Start Auto DJ separately when ready.
+
+**Rehearse silently** samples the loaded decks without moving the playheads. Check the entries for silence, peak level and vocal overlap, and compare the eight-bar level changes. The simulation excludes live effects. Leave the creative option off for plain transitions. With it enabled, compatible decks can use rolls, scratches, filters and stem handoffs.
+
+During playback, choose **Working** or **Change it** between blends to rate the playing song and replan. Choose **ease**, **steady** or **build** to change the remaining direction. **Forget set and taste** clears the planner's brief and local preferences. It leaves the queue and separate Cheerion crowd log intact.
+
+### Desktop agent example
+
+Call the MCP tool `director` with this preview request.
+
+```json
+{"op":"plan","brief":{"venue":"club","crowd":"disco funk","minutes":30,"curve":["steady","build","ease"],"creative":false}}
+```
+
+Review the shortfall in seconds before sending the same brief with `op` set to `queue`. Use `status` for the queue and recovery message, `rehearse` with both decks loaded, or `{"op":"feedback","energy":"ease"}` to redirect the set.
+
+If Cheerion is running with its phone remote, use `liveEdit` with `{"op":"connect"}`, check the project, then request an edit such as `{"op":"edit","bpm":124,"bars":8,"deck":2}`. A task ID means rendering has started. Check the delivery status before requesting another edit. Use `{"op":"disconnect"}` to end the link. Keep the phone URL private.

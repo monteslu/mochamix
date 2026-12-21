@@ -1,3 +1,7 @@
+import { DirectorPanel } from './DirectorPanel.js';
+import { sing } from './kara-stage.js';
+import { useDeckTrack } from './deck-state.js';
+import type { Lyrics } from '../shared/lyrics.js';
 import { Transmission } from './Transmission.js';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -50,7 +54,36 @@ export function Show({ run, active }: { run: Run; active: (on: boolean) => void 
     () => active(!!url || osc || recording || sending),
     [url, osc, recording, sending, active],
   );
-  const dominant = () => (bus.get(MASTER, M.crossfader) > 0 ? 1 : 0);
+  const dominant = () => {
+    const a = bus.get(deck(1), D.play),
+      b = bus.get(deck(2), D.play);
+    return a !== b ? (a ? 0 : 1) : bus.get(MASTER, M.crossfader) > 0 ? 1 : 0;
+  };
+  const [follow, followDeck] = useState(false);
+  const left = useDeckTrack(0).libraryId,
+    right = useDeckTrack(1).libraryId;
+  const timed = useRef(new Map<number, Lyrics>());
+  useEffect(() => {
+    let active = true;
+    const update = () => {
+      timed.current.clear();
+      if (follow)
+        for (const id of [left, right])
+          if (id)
+            void window.dj
+              .libraryLyrics(id)
+              .then((l) => {
+                if (active && l) timed.current.set(id, l);
+              })
+              .catch(() => {});
+    };
+    update();
+    window.addEventListener('lyrics-updated', update);
+    return () => {
+      active = false;
+      window.removeEventListener('lyrics-updated', update);
+    };
+  }, [left, right, follow]);
   useEffect(() => {
     if (desktop) void window.dj.settingsGet('archiveMix').then((v) => auto(v === '1'));
   }, []);
@@ -155,16 +188,24 @@ export function Show({ run, active }: { run: Run; active: (on: boolean) => void 
       ctx.shadowBlur = 12;
       ctx.fillStyle = '#fff';
       ctx.font = 'bold 52px system-ui';
-      ctx.fillText(
-        (!songId || getDeckTrack(d).libraryId === songId
-          ? lines.findLast((x) => x.at <= t)?.text
-          : '') ||
-          getDeckTrack(d).title ||
-          'MochaMix',
-        640,
-        620,
-        1190,
-      );
+      const lyricsNow = follow ? timed.current.get(getDeckTrack(d).libraryId ?? -1) : null;
+      if (lyricsNow)
+        sing(
+          ctx,
+          lyricsNow,
+          rt.engine.audibleFrame(d) / (bus.get(deck(d + 1), D.trackSampleRate) || 48000),
+        );
+      else
+        ctx.fillText(
+          (!songId || getDeckTrack(d).libraryId === songId
+            ? lines.findLast((x) => x.at <= t)?.text
+            : '') ||
+            getDeckTrack(d).title ||
+            'MochaMix',
+          640,
+          620,
+          1190,
+        );
       ctx.font = '32px system-ui';
       ctx.fillStyle = '#66e6c6';
       ctx.fillText(singers[0] || '', 640, 680);
@@ -173,7 +214,7 @@ export function Show({ run, active }: { run: Run; active: (on: boolean) => void 
       clearInterval(timer);
       videos.current.forEach((v) => v.pause());
     };
-  }, [visuals, singers, lyrics, rt, songId]);
+  }, [visuals, singers, lyrics, rt, songId, follow]);
   async function capture() {
     if (rec.current) {
       rec.current.stop();
@@ -244,6 +285,7 @@ export function Show({ run, active }: { run: Run; active: (on: boolean) => void 
     <div className="show-desk">
       <div className="show-controls">
         <h3>Programming</h3>
+        <DirectorPanel />
         <div className="box-row">
           Start Auto DJ <input type="time" value={time} onChange={(e) => at(e.target.value)} />
           <label>
@@ -395,6 +437,17 @@ export function Show({ run, active }: { run: Run; active: (on: boolean) => void 
       </div>
       <div className="show-controls">
         <h3>Video and karaoke</h3>
+        <label>
+          <input
+            type="checkbox"
+            checked={follow}
+            onChange={(e) => {
+              followDeck(e.target.checked);
+              if (e.target.checked) start(true);
+            }}
+          />{' '}
+          Follow live deck lyrics · Loukai and LRC
+        </label>
         <div className="box-row">
           {[0, 1].map((i) => (
             <label key={i}>

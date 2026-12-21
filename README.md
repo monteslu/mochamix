@@ -11,6 +11,8 @@ Proof you can build just about anything with web tech.
 
 ![MochaMix: two decks with live stem pads, beatgrids, EQ/crossfader, and a searchable library](https://raw.githubusercontent.com/monteslu/mochamix/main/mochamix_screenshot.png)
 
+[Plan a set and direct it live](#plan-a-set-and-direct-it-live) · [Studio guide and MCP examples](docs/studio.md#run-a-set-from-show)
+
 ## Try it
 
 ```bash
@@ -124,6 +126,7 @@ Example instructions for a connected agent
 | Tool | Example arguments | What it does |
 | --- | --- | --- |
 | `status` | `{}` | Deck titles, loaded cues, levels, playback time left, tempo, slip, loops, stems and recording |
+| `mixWindow` | `{"deck":1,"bars":4}` | Upcoming labeled cues, outro and track end, with time to start a four-bar fade at the current speed. Refresh before mixing. Countdowns pause during loops, reverse, scratching or vinyl control. Variable-tempo tracks omit bar predictions. |
 | `lists` | `{"op":"history"}` | Recent sessions. Use a session ID with `tracks` as a playlist ID. |
 | `suggest` | `{"trackId":42,"limit":3}` | Ranked library choices with reasons |
 | `autodj` | `{"op":"replace","trackIds":[42,17]}` | Replace upcoming selections with library IDs |
@@ -256,3 +259,21 @@ controller mappings under `resources/controllers/`, which are GPL and licensed b
 (see `MIXXX-LICENSE` there).
 
 [Studio guide](docs/studio.md) · [Controller inventory](docs/controllers.md)
+
+### Cheerion mixes and crowd ratings
+
+In the desktop app, open **Preferences → Library** and enable **Automatically import finished Cheerion mixes**. MochaMix checks the local Cheerion exports folder every 15 seconds. A completed WAV, MP3 or Stem MP4 mix needs the matching `.mochamix.json` file written by Cheerion. Older files can be imported manually. Turning discovery off leaves imported music in your library.
+
+Open **DJ notes** to rate a library song or choose both decks to rate a transition from one song into another. **Worked** and **Fell flat** save a local rating with track metadata, tempo and time in `~/Music/Cheerion/crowd.jsonl`. The crowd brief and free-text notes remain session-only. You can rate tracks without enabling MCP. Use the same `CHEERION_HOME` in both apps for a custom workspace.
+
+The desktop MCP tool `gig` accepts `status`, `scan` and `rate`. For an explicit host rating, pass `trackId`, optional `fromId`, optional `bpm` and a `rating` of 1 or -1. Cheerion can use this history to plan a separate gig edit.
+
+## Plan a set and direct it live
+
+Open **Studio → Show → Set planner and live direction** in the browser or desktop app. Enter a venue, crowd or genre keywords, duration and energy curve. Preview the running order before queueing it and starting Auto DJ. Estimates use library durations and transition overlap. Tracks without a known duration are skipped. The planner reports a shortfall when the selection runs out.
+
+Give feedback between transitions to replan the remaining time. Song, genre and transition ratings stay local. With two decks loaded, rehearsal checks decoded samples for silence, peaks and overlapping vocals where stems are available. It estimates a crossfade without playing it through your hardware or live effects. Creative transitions are opt-in and can use stem splits, rolls, filters and scratches when the decks allow them.
+
+On desktop, start Cheerion’s phone remote and click **Connect** here. Use the same local Cheerion workspace in both apps. **Request gig edit** asks Cheerion to render the active project with a chosen tempo and drum intro and outro. Auto DJ queues the result. With Auto DJ off, a delivery can load an empty idle deck without starting playback. If the target is occupied, look in the library. The MCP tools are `director` for planning, rehearsal and feedback and `liveEdit` for the Cheerion connection.
+
+For karaoke, enable **Follow live deck lyrics** in Show. The video canvas follows the dominant deck using imported Loukai karaoke metadata or LRC. Word highlighting requires word timings.

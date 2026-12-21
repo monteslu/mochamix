@@ -78,6 +78,7 @@ export interface TrackLoaderDeps {
 
 /** Where the audio bytes come from + the metadata we already know. */
 export interface LoadSource {
+  accept?:()=>boolean;
   /** Raw file bytes + name (decode input). isStem = a NI-Stems .stem.mp4. meta =
    *  stored library analysis (key/bpm) the deck shows immediately. */
   file: {
@@ -175,6 +176,10 @@ export async function loadTrackToDeck(
     detailBucketsForDuration(dur),
     decoded.sampleRate,
   );
+  if(src.accept&&!src.accept()){
+    bus.set(lg,DeckKeys.loading,0)
+    throw Error('Deck changed during delivery. Edit is in the library.')
+  }
   const tPeaksDone = performance.now();
 
   // Merge stored library metadata (from readTrackById) under any explicit meta the

@@ -6,6 +6,10 @@ const stem = z.enum(['drums', 'bass', 'other', 'vocals']);
 const rate = z.number().min(-20).max(20);
 const ms = z.number().int().min(15).max(4000);
 export const performanceTools = {
+  mixWindow: {
+    description: 'Read upcoming hotcues, outro markers and track end. Plan a 4/4 fade ending at each target. Track positions are source seconds. Live countdowns assume current playback speed. Missing countdowns or variable tempo require manual timing. Refresh before mixing. Does not change playback.',
+    inputSchema: { deck, bars: z.number().int().min(1).max(64).optional() },
+  },
   scratch: {
     description:
       'Move the real platter locally, including reverse. Baby, chirp (volume cuts), backspin or custom signed speed steps. 1 = forward at normal speed. Slip returns to song time. stop releases an active gesture.',

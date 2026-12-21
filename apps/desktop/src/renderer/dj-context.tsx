@@ -186,16 +186,20 @@ function buildRuntime(): {
     keyboard.enabled = v !== '0';
   });
   // Auto DJ: loads library tracks itself (starts audio on first use).
+  const performanceTools=createPerformance(bus,engine)
   const autodj = new AutoDj({
+    scratch:(deck,stop)=>performanceTools.scratch({deck,op:stop?'stop':'baby',strokeMs:85,slip:true}),
     library: () => window.dj.libraryQuery({ limit: 100000 }),
     radar: (seed) => window.dj.librarySuggest(seed, 100),
     bus,
-    load: async (d, id) => {
+    load: async (d, id,accept) => {
       await engine.start();
       const file = await window.dj.readTrackById(id);
       if (!file) throw new Error('Track unavailable. Check the file or remove it from the queue.');
       const t = (await window.dj.libraryQuery({ search: `id:${id}`, limit: 1 }))[0];
+      if(accept&&!accept())throw Error('Deck in use. Edit is in the library.')
       await loadTrackToDeck({ engine, bus, analysis }, d, {
+        accept,
         file,
         meta: t ? { title: t.title, artist: t.artist, album: t.album, key: t.key, bpm: t.bpm, firstBeatFrame: t.firstBeatFrame } : undefined,
         coverPath: t?.location,
@@ -259,7 +263,7 @@ function buildRuntime(): {
   // tests exercise exactly what the UI does.
   (globalThis as Record<string, unknown>).__dj = {
     ...runtime,
-    performance: createPerformance(bus, engine),
+    performance: performanceTools,
     prepareTrack: (id: number, request: import('../shared/preparation.js').Request) => prepareTrack(engine, id, request),
     // libraryId (optional) ties the load to a library row: cues restore + persist, play
     // count + history are logged, exactly like a load from the library table.

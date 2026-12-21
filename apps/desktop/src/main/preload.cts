@@ -8,6 +8,8 @@ import electron = require('electron');
 import type { DjApi } from '../shared/ipc.js';
 
 const api: DjApi = {
+  liveLink:request=>electron.ipcRenderer.invoke('liveLink',request),
+  gig:request=>electron.ipcRenderer.invoke('gig',request),
   booth: (command)=>electron.ipcRenderer.invoke("booth",command),
   openTrack: () => electron.ipcRenderer.invoke('dialog:openTrack'),
   readTrack: (path: string) => electron.ipcRenderer.invoke('track:read', path),

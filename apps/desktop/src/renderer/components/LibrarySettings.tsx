@@ -13,6 +13,10 @@ const RESCAN_KEY = 'rescanOnStartup';
 
 export function LibrarySettings(): React.JSX.Element {
   const { analysisQueue, stemThumbnails } = useDj();
+  const [watch, W] = useState(false);
+  useEffect(() => {
+    void window.dj.gig?.({ op: 'status' }).then((r) => W(r.enabled));
+  }, []);
   const [dirs, setDirs] = useState<string[]>([]);
   const [rescanOnStartup, setRescanOnStartup] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -53,7 +57,8 @@ export function LibrarySettings(): React.JSX.Element {
 
   const onRemove = useCallback(
     async (dir: string) => {
-      if (!window.confirm(`Stop watching "${dir}"?\nIts tracks are removed on the next sync.`)) return;
+      if (!window.confirm(`Stop watching "${dir}"?\nIts tracks are removed on the next sync.`))
+        return;
       await window.dj.libraryRemoveDirectory(dir);
       await refreshDirs();
     },
@@ -77,8 +82,8 @@ export function LibrarySettings(): React.JSX.Element {
     <div className="prefs-panel">
       <h3>Music Directories</h3>
       <p className="prefs-note" style={{ marginTop: 0, borderTop: 'none', paddingTop: 0 }}>
-        Folders the app watches for tracks. Sync rescans them, adds new songs, and removes
-        ones deleted from disk.
+        Folders the app watches for tracks. Sync rescans them, adds new songs, and removes ones
+        deleted from disk.
       </p>
 
       <ul className="prefs-dirs">
@@ -103,6 +108,32 @@ export function LibrarySettings(): React.JSX.Element {
         {status && <span className="bus-hint">{status}</span>}
       </div>
 
+      {window.dj.gig && (
+        <label className="prefs-row">
+          <input
+            type="checkbox"
+            checked={watch}
+            onChange={(e) =>
+              void window.dj.gig!({ op: 'watch', enabled: e.target.checked })
+                .then((r) => {
+                  W(r.enabled);
+                  setStatus(
+                    r.enabled
+                      ? 'Cheerion · ' + r.added + ' imported, ' + r.failed + ' failed'
+                      : 'Discovery off',
+                  );
+                })
+                .catch((e) => setStatus(String(e)))
+            }
+          />
+          <span>
+            Automatically import finished Cheerion mixes
+            <small>
+              Checks local exports every 15 seconds. Turning this off keeps imported tracks.
+            </small>
+          </span>
+        </label>
+      )}
       <label className="prefs-row" style={{ marginTop: 18 }}>
         <input
           type="checkbox"
@@ -129,7 +160,10 @@ function KeyNotationRow(): React.JSX.Element {
         Key notation
         <small>How musical keys are shown in the library and on the decks.</small>
       </span>
-      <select value={notation} onChange={(e) => setKeyNotation(e.target.value as 'camelot' | 'openkey' | 'musical')}>
+      <select
+        value={notation}
+        onChange={(e) => setKeyNotation(e.target.value as 'camelot' | 'openkey' | 'musical')}
+      >
         <option value="camelot">Camelot (8A)</option>
         <option value="openkey">Open Key (1m)</option>
         <option value="musical">Musical (Am)</option>
@@ -155,7 +189,11 @@ function WriteTagsRow(): React.JSX.Element {
       />
       <span>
         Write tag edits into the audio files
-        <small>Edits to title, artist, album, genre, year, key and comment are also saved in the file itself (ID3 / FLAC / MP4 tags), so other DJ apps see them. The audio is copied untouched. Off by default.</small>
+        <small>
+          Edits to title, artist, album, genre, year, key and comment are also saved in the file
+          itself (ID3 / FLAC / MP4 tags), so other DJ apps see them. The audio is copied untouched.
+          Off by default.
+        </small>
       </span>
     </label>
   );

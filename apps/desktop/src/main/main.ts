@@ -974,12 +974,38 @@ ipcMain.handle('settings:set', (_e, key: string, value: string) =>
   getLibrary().db.setSetting(key, value),
 );
 
+import {discover,vote,linkRequest} from './cheerion.js'
+import type {GigRequest} from '../shared/ipc.js'
 app.whenReady().then(() => {
   // (WebGPU switches are set at module load above — too late if done here.)
   protocol.handle(SCHEME, handleAppProtocol);
 
   const mainWin = createWindow();
   driveWatcher.start();
+  const home=process.env.CHEERION_HOME??join(app.getPath(HEADLESS?'userData':'home'),'Music','Cheerion')
+  let scanning:ReturnType<typeof discover>|undefined
+  const scan=()=>scanning??=discover(home,getLibrary()).then(r=>{
+    if(r.added&&!mainWin.isDestroyed())mainWin.webContents.send('library:scanProgress',{scanned:r.added,added:r.added,current:'done'})
+    return r
+  }).finally(()=>{scanning=undefined})
+  const watching=()=>getLibrary().db.getSetting('watchCheerion')==='1'
+  const poll=()=>{if(watching())void scan().catch(e=>console.warn('Cheerion exports',e))}
+  const timer=setInterval(poll,15000)
+  mainWin.once('closed',()=>clearInterval(timer))
+  mainWin.webContents.once('did-finish-load',poll)
+  ipcMain.handle('liveLink',async(event,a)=>{
+    if(event.sender!==mainWin.webContents)throw Error('Main window only')
+    const reply=await linkRequest(home,getLibrary(),a)
+    if(reply.command?.trackId)event.sender.send('library:scanProgress',{scanned:1,added:1,current:'done'})
+    return reply
+  })
+  ipcMain.handle('gig',async(event,a:GigRequest)=>{
+    if(event.sender!==mainWin.webContents)throw Error('Main window only')
+    if(a.op==='watch')getLibrary().db.setSetting('watchCheerion',a.enabled?'1':'0')
+    if(a.op==='rate')await vote(home,getLibrary(),a)
+    const enabled=watching()
+    return {enabled,...(a.op==='scan'||(a.op==='watch'&&enabled)?await scan():{})}
+  })
 
   // MCP server (agents can DJ: load, sync, mix, record). Localhost only.
   const mcpSettings = manageMcp({

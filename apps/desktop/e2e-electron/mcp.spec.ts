@@ -95,6 +95,10 @@ test('agent reads live feedback, performs a scratch, pads, FX and samples and ch
       expect((await call('deck', { deck, op: 'load', trackId: ids[deck - 1] })).loaded).toBe(true);
     await call('deck', { deck: 1, op: 'seek', position: 0.5 });
     await expect.poll(() => get('playposition')).toBeGreaterThan(0.45);
+    const windowInfo = await call('mixWindow', { deck: 1, bars: 2 });
+    expect(windowInfo.countdownUnavailable).toBe('paused');
+    expect(windowInfo.targets.at(-1)).toMatchObject({ label: 'Track end', fadeFits: true, secondsUntil: null });
+    expect((await call('mixWindow', { deck: 1, bars: 16 })).targets.at(-1).fadeFits).toBe(false);
     const motion = call('scratch', {
       deck: 1,
       op: 'custom',

@@ -1,8 +1,10 @@
+import {parseKara} from '../shared/kara.js'
+export {parseKara} from '../shared/kara.js'
 import { readFile, stat } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { parseFile } from 'music-metadata';
 import { z } from 'zod';
-import { looksLikeLrc, parseLrc, type Lyrics, type LyricLine } from '../shared/lyrics.js';
+import { looksLikeLrc, parseLrc, type Lyrics } from '../shared/lyrics.js';
 import type { Grid } from '../shared/preparation.js';
 
 const time = z.number().finite().nonnegative();
@@ -39,48 +41,6 @@ export function parseGrid(value: unknown, duration: number): Grid {
   )
     throw Error('Outside track');
   return { bpm, firstDownbeat, cues: mapped };
-}
-
-const line = z.object({
-  text: z.string(),
-  start: time,
-  end: time.optional(),
-  disabled: z.boolean().optional(),
-  words: z
-    .object({ timings: z.array(z.tuple([time, time])) })
-    .nullish()
-    .catch(null),
-});
-export function parseKara(value: unknown): LyricLine[] {
-  const kara = z
-    .object({
-      timing: z.object({ offset_sec: z.number().optional() }).optional(),
-      lines: z.array(z.unknown()).max(50000),
-    })
-    .parse(value);
-  const offset = kara.timing?.offset_sec ?? 0;
-  const lines: LyricLine[] = [];
-  for (const raw of kara.lines) {
-    const result = line.safeParse(raw);
-    if (!result.success || result.data.disabled) continue;
-    const { text, start, end, words } = result.data;
-    const t = Math.max(0, start + offset);
-    const parts = text.trim().split(/\s+/);
-    const timings = words?.timings;
-    const l: LyricLine = { t, text };
-    if (end != null && end > start) l.e = end + offset;
-    if (
-      timings?.length === parts.length &&
-      timings.every(([s, e], i) => e >= s && s >= (timings[i - 1]?.[0] ?? 0))
-    ) {
-      l.words = parts.map((part, i) => ({
-        text: part,
-        t: Math.max(0, start + offset + timings[i]![0]),
-      }));
-    }
-    lines.push(l);
-  }
-  return lines.sort((a, b) => a.t - b.t);
 }
 
 export function sidecars(path: string) {

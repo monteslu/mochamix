@@ -133,7 +133,10 @@ export interface McpSettings {
   override: boolean;
 }
 
+export type GigRequest={op:'rate'|'scan'|'status'|'watch',enabled?:boolean,trackId?:number,fromId?:number,bpm?:number,rating?:1|-1}
 export interface DjApi {
+  liveLink?:(request:LinkRequest)=>Promise<LinkReply>;
+  gig?:(request:GigRequest)=>Promise<{enabled:boolean,added?:number,failed?:number}>;
   booth?: (command: BoothCommand)=>Promise<string>;
   mcpSettings?: (change?: { enabled: boolean; port: number }) => Promise<McpSettings>;
   /** Open a file dialog and return the chosen track's bytes (or null). */
@@ -315,3 +318,13 @@ export type BoothCommand =
  | {op:'identify',id:number,key:string}
  | {op:'broadcast',title:string}
  | {op:'osc'|'lights',host:string,port:number,values:number[]}
+
+export type LinkRequest={op:'poll',session:string,deck:number,track:string,ack?:string,result?:string}|{op:'edit',projectId:string,bpm?:number,deck?:number,bars?:number}
+export interface LinkReply{
+  task?:string
+  project?:string
+  projectId?:string
+  bpm?:number
+  progress?:string
+  command?:{id:string,op:string,deck?:number,trackId?:number}
+}
