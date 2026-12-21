@@ -23,6 +23,7 @@
 export type SourcePull = (channels: Float32Array[], numFrames: number) => number;
 
 export interface Scaler {
+  readonly ready: boolean;
   /** Number of channels this scaler is configured for. */
   readonly channels: number;
 

@@ -99,7 +99,8 @@ export class WaveformLaneController {
     const fileBpm = this.bus.get(g, DeckKeys.fileBpm);
     // Use the REAL sample rate (positions + firstBeatFrame are in decoded frames at
     // the AudioContext rate); a hardcoded 48000 drifts the grid at 44100.
-    const sr = this.bus.get(MASTER, MasterKeys.sampleRate) || SR;
+    const contextRate = this.bus.get(MASTER, MasterKeys.sampleRate) || SR;
+    const sr = this.bus.get(g, DeckKeys.trackSampleRate) || contextRate;
     const framesPerBeat = fileBpm > 0 ? (60 / fileBpm) * sr : 0;
     const fbf = this.bus.get(g, DeckKeys.firstBeatFrame);
 
@@ -113,7 +114,7 @@ export class WaveformLaneController {
     const zoomIdx = this.bus.get(MASTER, MasterKeys.waveformZoom);
     const baseFramesPerPx = framesPerPxForZoom(zoomIdx >= 0 ? zoomIdx : DEFAULT_ZOOM_INDEX);
     const rateRatio = this.bus.get(g, DeckKeys.rateRatio) || 1;
-    const framesPerPx = baseFramesPerPx * rateRatio;
+    const framesPerPx = baseFramesPerPx * rateRatio * (sr / contextRate);
 
     // Smooth, rate-extrapolated position so the scroll flows between the worklet's
     // chunky (~10.7ms) publishes — and two synced decks advance in lockstep (no

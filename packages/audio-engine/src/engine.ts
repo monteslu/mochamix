@@ -322,7 +322,9 @@ export class Engine {
     // activate it beat-aligns the right deck to the left via the SyncController.
     this.smartFader = new SmartFader({
       bus: this.bus,
-      setRateRatio: (deckIndex, ratio) => this.setRateRatioOverride(deckIndex, ratio),
+      // Unity still means locked. Zero is reserved for releasing the override.
+      setRateRatio: (d, ratio) => this.bus.set(deckGroup(d + 1), DeckKeys.rateRatioOverride,
+        this.bus.get(MASTER, MasterKeys.smartFaderActive) ? ratio : 0),
       // Ask the WORKLET to phase-snap deck 2 onto deck 1 (sample-accurate), the
       // same engine-side snap the SYNC button uses — NOT the old renderer seek.
       alignDecks: () => this.bus.set(deckGroup(2), DeckKeys.syncRequest, 1),
@@ -384,6 +386,7 @@ export class Engine {
       // (Mixxx does the snap in the realtime engine, not from a stale UI read).
       fileBpm: r(DeckKeys.fileBpm),
       firstBeatFrame: r(DeckKeys.firstBeatFrame),
+      smartActive: requireIndex(this.bus.registration(MASTER, MasterKeys.smartFaderActive), 'smart_fader_active'),
       syncEnabled: r(DeckKeys.syncEnabled),
       syncRequest: r(DeckKeys.syncRequest),
       rate: r(DeckKeys.rate),
@@ -533,7 +536,7 @@ export class Engine {
     }
     const bpm = this.bus.get(g, DeckKeys.fileBpm);
     const fbf = this.bus.get(g, DeckKeys.firstBeatFrame);
-    const grid = makeGrid(bpm, fbf >= 0 ? fbf : 0, this.audioContext?.sampleRate ?? 48000);
+    const grid = makeGrid(bpm, fbf >= 0 ? fbf : 0, this.bus.get(g, DeckKeys.trackSampleRate) || this.audioContext?.sampleRate || 48000);
     const map = this.beatMaps[d];
     if (map && map.length > 1) {
       const b = nearestBeat(map, frame);
@@ -882,7 +885,8 @@ export class Engine {
     this.node.port.postMessage({
       type: 'seek',
       deck: d,
-      frame: fraction * frames,
+      frame: this.quantizeFrame(d, fraction * frames),
+      snap: this.bus.get(deckGroup(d + 1), DeckKeys.quantize) > 0.5,
     } satisfies EngineMessage);
   }
 

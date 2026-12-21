@@ -160,9 +160,9 @@ function Stage(): React.JSX.Element {
         <span className={started ? 'status-live' : ''}>
           {started ? '● audio running' : 'audio idle, load a track to start'}
         </span>
+        <WebBanner />
       </footer>
       <Tooltip />
-      <WebBanner />
     </div>
   );
 }

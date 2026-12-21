@@ -66,8 +66,7 @@ export function DecksMixingSettings(): React.JSX.Element {
           <span>
             Snap to the nearest beat <em>(recommended)</em>
             <small>
-              Tightens hand wobble to this deck&apos;s own grid (≤¼ beat). Your manual
-              measure alignment survives. This is how Rekordbox/Mixxx behave.
+              Follows the other playing deck with Smart Fader or Sync. Otherwise snaps to this deck&apos;s grid.
             </small>
           </span>
         </label>

@@ -286,7 +286,7 @@ export class DeckPlayback {
 
   /** True when the scaler must run (keylock on, OR a non-zero key shift). */
   private usesScaler(): boolean {
-    return (this.keylock || this.pitchSemitones !== 0) && this.keylockScaler !== null;
+    return (this.keylock || this.pitchSemitones !== 0) && this.keylockScaler?.ready === true;
   }
 
   /** Pitch ratio for the scaler: 2^(semitones/12). 1.0 when no shift. */
@@ -457,6 +457,7 @@ export class DeckPlayback {
 
     // Linear varispeed path.
     const produced = this.pullResampled(outputs, numFrames, this.baseRate * speed);
+    this.scalerCursor = this.position;
     // Zero the tail if we ran off the end.
     for (let c = 0; c < outChannels; c++) {
       outputs[c]!.fill(0, produced, numFrames);
@@ -519,6 +520,8 @@ export class DeckPlayback {
           this.stemScalers[i] = s;
           this.stemScalerCursor[i] = this.position;
         }
+      }
+      if (stemScaling && this.stemScalers[i]?.ready) {
         const scaler = this.stemScalers[i]!;
         // tempo = speed (locked), pitch = 2^(semi/12) (1.0 when only keylock, no shift).
         scaler.setRatios(speed, shift === 0 ? 1 : Math.pow(2, shift / 12));

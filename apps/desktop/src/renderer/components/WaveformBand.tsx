@@ -9,9 +9,12 @@
 import { NUM_DECKS } from '../deck-count.js';
 import { memo, useEffect, useRef } from 'react';
 import { MASTER, MasterKeys } from '@dj/control-bus';
+import { useDeckTrack } from '../deck-state.js';
 import { useDj } from '../dj-context.js';
 import { WaveformLaneController, ZOOM_PRESETS } from '../waveform-lane.js';
 import { applyWaveHeight, startWaveResize } from '../panel-sizes.js';
+
+const isWeb = (window as unknown as { __DJ_WEB__?: boolean }).__DJ_WEB__ === true;
 
 // Thin shell: mount a canvas, hand it to the controller (which owns all the GPU
 // render logic + rAF loop). No render logic in the JSX.
@@ -21,15 +24,19 @@ const DeckLane = memo(function DeckLane({
 }: {
   deckIndex: number;
   framesPerPx: number;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const { bus } = useDj();
+  const track = useDeckTrack(deckIndex);
+  const visible = !isWeb || !!track.peaks;
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     if (!canvasRef.current) return;
     const ctrl = new WaveformLaneController(canvasRef.current, bus, deckIndex, framesPerPx);
     return () => ctrl.dispose();
-  }, [bus, deckIndex, framesPerPx]);
+  }, [bus, deckIndex, framesPerPx, visible]);
+
+  if (!visible) return null;
 
   return (
     <div className={`wf-lane deck-${deckIndex % 2 === 0 ? 'a' : 'b'}`}>

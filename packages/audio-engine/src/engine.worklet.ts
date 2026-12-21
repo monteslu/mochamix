@@ -66,6 +66,7 @@ interface DeckSlot {
   /** Previous syncEnabled, to detect the 0→1 edge that triggers the phase snap. */
   lastSyncEnabled: boolean;
   /** Previous play / scratching, to re-snap on resume and scratch-release. */
+  snapAfterSeek?: boolean;
   lastPlay: boolean;
   lastScratching: boolean;
 }
@@ -116,7 +117,11 @@ class EngineProcessor extends AudioWorkletProcessor {
         break;
       }
       case 'seek': {
-        this.decks[msg.deck]?.playback.seekFrames(msg.frame);
+        const slot = this.decks[msg.deck];
+        if (slot) {
+          slot.playback.seekFrames(msg.frame);
+          slot.snapAfterSeek = msg.snap;
+        }
         break;
       }
       case 'dvsConfig': {
@@ -198,6 +203,7 @@ class EngineProcessor extends AudioWorkletProcessor {
    * seekExact, ported in alignedFrame.)
    */
   private phaseSnap(control: SabLayout): void {
+    const sr = (i: DeckControlIndices) => i.trackSampleRate !== undefined ? sabRead(control, i.trackSampleRate) || sampleRate : sampleRate;
     for (let d = 0; d < this.decks.length; d++) {
       const slot = this.decks[d]!;
       const idx = slot.indices;
@@ -219,7 +225,8 @@ class EngineProcessor extends AudioWorkletProcessor {
       //    (it never moves toward the leader, and ≤¼ beat so it's never jarring) —
       //    the hold-platter-til-measures-line-up workflow. NOT downbeat (a full-bar
       //    jump would be musically jarring); just tighten sub-beat hand wobble.
-      let syncTrigger = false;
+      let syncTrigger = !!slot.snapAfterSeek && synced && playing;
+      slot.snapAfterSeek = false;
       let quantizeTrigger = false;
       if (synced && playing && !slot.lastPlay) syncTrigger = true; // play / resume
       if (!scratching && slot.lastScratching) quantizeTrigger = true; // platter released
@@ -244,15 +251,17 @@ class EngineProcessor extends AudioWorkletProcessor {
       //   2 = re-sync phase to the leader deck (route through the sync path below)
       if (quantizeTrigger) {
         const mode = idx.platterReleaseMode !== undefined ? sabRead(control, idx.platterReleaseMode) : 1;
-        if (mode >= 1.5) {
-          // mode 2: behave like a sync snap (align to leader)
+        const partner = this.decks[d ^ 1]?.indices;
+        const partnerPlaying = partner && sabRead(control, partner.play) > 0.5 && sabRead(control, partner.fileBpm) > 0;
+        if (mode >= 1.5 || (mode >= 0.5 && synced && playing && partnerPlaying)) {
+          // While mixing, snap to the other playing grid at its current phase.
           syncTrigger = true;
         } else if (mode >= 0.5 && idx.fileBpm !== undefined && sabRead(control, idx.fileBpm) > 0) {
           // mode 1: quantize to own grid
           const g = makeGrid(
             sabRead(control, idx.fileBpm),
             idx.firstBeatFrame !== undefined ? Math.max(0, sabRead(control, idx.firstBeatFrame)) : 0,
-            sampleRate,
+            sr(idx),
           );
           if (g) {
             const pos = slot.playback.getPositionFrames();
@@ -271,6 +280,7 @@ class EngineProcessor extends AudioWorkletProcessor {
       let leader = -1;
       for (let o = 0; o < this.decks.length; o++) {
         if (o === d) continue;
+        if (d < 2 && o >= 2 && sabRead(control, idx.smartActive) > 0.5) continue;
         const oi = this.decks[o]!.indices;
         if (oi.fileBpm === undefined || sabRead(control, oi.fileBpm) <= 0) continue;
         if (sabRead(control, oi.play) > 0.5) { leader = o; break; }
@@ -282,8 +292,8 @@ class EngineProcessor extends AudioWorkletProcessor {
       const followerBpm = idx.fileBpm !== undefined ? sabRead(control, idx.fileBpm) : 0;
       if (leaderBpm <= 0 || followerBpm <= 0) continue;
 
-      const lg = makeGrid(leaderBpm, li.firstBeatFrame !== undefined ? Math.max(0, sabRead(control, li.firstBeatFrame)) : 0, sampleRate);
-      const fg = makeGrid(followerBpm, idx.firstBeatFrame !== undefined ? Math.max(0, sabRead(control, idx.firstBeatFrame)) : 0, sampleRate);
+      const lg = makeGrid(leaderBpm, li.firstBeatFrame !== undefined ? Math.max(0, sabRead(control, li.firstBeatFrame)) : 0, sr(li));
+      const fg = makeGrid(followerBpm, idx.firstBeatFrame !== undefined ? Math.max(0, sabRead(control, idx.firstBeatFrame)) : 0, sr(idx));
       if (!lg || !fg) continue;
 
       // EXACT positions straight from the playback (sample-accurate, not the bus)

@@ -108,6 +108,8 @@ export class RubberBandScaler implements Scaler {
   private pullL = new Float32Array(MAX_BLOCK);
   private pullR = new Float32Array(MAX_BLOCK);
 
+  get ready(): boolean { return !!this.mod && !!this.state; }
+
   constructor() {
     void this.init();
   }

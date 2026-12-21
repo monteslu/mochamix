@@ -86,3 +86,24 @@ test('bar heights stay frozen while scrolling (no morph)', async ({ page }) => {
   const avgDiff = diff / sa.length;
   expect(avgDiff, `sorted height-profile diff (>2 = morph): ${avgDiff.toFixed(2)}`).toBeLessThan(2);
 });
+
+test('empty decks give space to the library until a waveform is ready', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/browser.html');
+  const library = page.locator('.library');
+  await expect(library).toBeVisible();
+  await expect(page.locator('.waveform-band')).toBeHidden();
+  const initial = (await library.boundingBox())!.height;
+  for (const deck of [2, 1]) {
+    await page.getByTitle('Load to deck ' + deck, { exact: true }).first().click();
+    await expect(page.locator('.wf-scroll')).toHaveCount(3 - deck, { timeout: 15000 });
+    await expect(page.locator(deck === 2 ? '.wf-lane.deck-b' : '.wf-lane.deck-a')).toBeVisible();
+  }
+  expect((await library.boundingBox())!.height).toBeLessThan(initial);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const offset = await page.locator('#root').evaluate((root) => {
+    root.scrollLeft = root.scrollWidth;
+    return root.scrollLeft;
+  });
+  expect(offset).toBeGreaterThan(0);
+});

@@ -203,19 +203,20 @@ body,
    drop this so far that the deck container hits its 320px reflow, that stacks the platter
    on its own row and makes the decks too tall.) */
 #root {
-  min-width: 1040px;
-  min-height: 640px;
   overflow: auto;
 }
 
 .app {
+  /* The viewport scrolls around the console on narrow screens. */
+  min-width: 1040px;
+  min-height: 640px;
   /* Console sizes to its CONTENT (decks show every control, never clipped), and
      the library takes ALL remaining space. The Splitter drag can still override
      --console-h. Previously this was an `fr` share that fought the deck's natural
      height and either clipped the pads or ballooned the console. */
   --console-h: auto;
   /* library row min/ratio — presets tune these. */
-  --library-min: 120px;
+  --library-min: 188px;
   --library-fr: 1fr;
   display: grid;
   grid-template-rows: auto auto var(--console-h) auto minmax(var(--library-min), var(--library-fr)) auto;
@@ -354,6 +355,10 @@ body,
   background: linear-gradient(180deg, var(--sunken-2), var(--sunken));
   border-bottom: 1px solid var(--edge);
   position: relative;
+}
+/* Empty browser decks have no waveform to draw or resize. */
+.waveform-band:not(:has(.wf-lane)) {
+  display: none;
 }
 /* zoom control floats in the band's top-right — no vertical space taken */
 .wf-zoom {
@@ -1082,6 +1087,11 @@ body,
 
 /* ── mixer (center) ───────────────────────────────────────── */
 /* ── mixer: Mixxx-style, two channel strips + center VUs + crossfader ── */
+.layout-perform .mixer {
+  /* The mixer stretches to the decks. Its faders' intrinsic height can
+     otherwise inflate the console to ~1000px and starve the library. */
+  contain: size;
+}
 .mixer {
   background: linear-gradient(180deg, var(--panel-2), var(--bg-2));
   border: 1px solid var(--edge);
@@ -1917,6 +1927,7 @@ input[type='range'].xfader-slider::-webkit-slider-thumb {
 
 /* ── statusbar ────────────────────────────────────────────── */
 .statusbar {
+  align-items: center;
   grid-area: status;
   display: flex;
   gap: 16px;
@@ -2362,49 +2373,14 @@ input[type='range'].vfader::-webkit-slider-thumb {
 
 /* ── web-demo banner (only renders in the browser build) ───────────────── */
 .web-banner {
-  position: fixed;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
-  z-index: 2500;
   display: flex;
   align-items: center;
-  gap: 14px;
-  max-width: min(900px, 94vw);
-  padding: 10px 14px;
-  font-size: 12px;
-  color: var(--text);
-  background: color-mix(in srgb, var(--panel) 92%, transparent);
-  border: 1px solid var(--edge-bright);
-  border-radius: 10px;
-  box-shadow: var(--shadow);
-  backdrop-filter: blur(8px);
+  gap: 12px;
+  margin-left: auto;
 }
-.web-banner-warn {
-  color: var(--cue);
-}
-.web-banner-warn a,
-.web-banner-msg code {
-  color: var(--accent);
-}
-.web-banner-msg {
-  color: var(--text-dim);
-}
-.web-banner-msg code {
-  background: var(--sunken);
-  padding: 2px 6px;
-  border-radius: 4px;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-}
-.web-banner-cta {
-  flex: 0 0 auto;
-  padding: 6px 12px;
-  font-weight: 600;
-  text-decoration: none;
-  color: var(--on-accent);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent), #fff 15%), var(--accent));
-  border-radius: 6px;
-}
+.web-banner-warn { color: var(--cue); }
+.web-banner-warn a, .web-banner-cta { color: var(--accent); }
+.web-banner-msg { color: var(--text-dim); }
 .web-banner-x {
   flex: 0 0 auto;
   background: transparent;
@@ -2905,4 +2881,15 @@ input[type='range'].vfader::-webkit-slider-thumb {
   opacity: 0.55;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Reserve the lower part of laptop screens for browsing while mixing.
+   Keep manual waveform and console splitter overrides authoritative. */
+.app.layout-perform:not(.decks-4) .platter { width: clamp(86px, 11vh, 112px); }
+.app.layout-perform:not(.decks-4) .deck { gap: calc(var(--gap) * .5); }
+.app.layout-perform:not(.decks-4) .wf-scroll { height: var(--wave-h, clamp(48px, 7vh, 84px)); }
+.statusbar .web-banner-x { padding: 0 4px; min-height: 18px; height: 18px; }
+@media (max-height: 850px) {
+  .app.layout-perform:not(.decks-4) .console { padding-block: 5px; }
+  .app.layout-perform:not(.decks-4) .pad { min-height: 28px; padding-block: 4px; }
+  .app.layout-perform:not(.decks-4) .mixer { padding-block: 6px; gap: 4px; }
 }
