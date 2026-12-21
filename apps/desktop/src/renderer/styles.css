@@ -2922,3 +2922,15 @@ input[type='range'].vfader::-webkit-slider-thumb {
 }
 .dj-notes form div { display: flex; gap: 6px; flex-wrap: wrap; }
 .dj-notes input { width: 100%; margin: 6px 0 12px; padding: 8px; }
+
+/* Reserve the lower part of laptop screens for browsing while mixing.
+   Keep manual waveform and console splitter overrides authoritative. */
+.app.layout-perform:not(.decks-4) .platter { width: clamp(86px, 11vh, 112px); }
+.app.layout-perform:not(.decks-4) .deck { gap: calc(var(--gap) * .5); }
+.app.layout-perform:not(.decks-4) .wf-scroll { height: var(--wave-h, clamp(48px, 7vh, 84px)); }
+.statusbar .web-banner-x { padding: 0 4px; min-height: 18px; height: 18px; }
+@media (max-height: 850px) {
+  .app.layout-perform:not(.decks-4) .console { padding-block: 5px; }
+  .app.layout-perform:not(.decks-4) .pad { min-height: 28px; padding-block: 4px; }
+  .app.layout-perform:not(.decks-4) .mixer { padding-block: 6px; gap: 4px; }
+}

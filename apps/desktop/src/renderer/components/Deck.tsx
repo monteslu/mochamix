@@ -301,7 +301,7 @@ export function Deck({ deckIndex, side = 'left', compact = false, slim = false }
         <button
           className={`tiny ${quantize > 0.5 ? 'active' : ''}`}
           onClick={() => setQuantize(quantize > 0.5 ? 0 : 1)}
-          title="Quantize: snap cues/loops to the beat grid"
+          title="Quantize: snap overview seeks, cues and loops to the beat grid"
         >
           QNT
         </button>

@@ -16,6 +16,7 @@ export interface DeckControlIndices {
   playPosition: number;
   fileBpm: number;
   firstBeatFrame: number;
+  smartActive: number;
   syncEnabled: number;
   syncRequest: number;
   rate: number;
@@ -122,6 +123,7 @@ export interface EjectMessage {
 /** Request a seek to an absolute frame (the central seek queue, M1 version). */
 export interface SeekMessage {
   type: 'seek';
+  snap?: boolean;
   deck: number;
   frame: number;
 }
