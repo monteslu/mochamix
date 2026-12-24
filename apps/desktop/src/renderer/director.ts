@@ -1,3 +1,4 @@
+import { crossfaderGainForChannel, orientationFromValue } from '@dj/audio-engine';
 import { areKeysCompatible, parseAnyKey } from '@dj/analysis';
 import type { Candidate, Energy } from './smart-dj.js';
 import type { DeckAudio } from './deck-audio.js';
@@ -103,6 +104,15 @@ export function planSet(
   return { set, seconds, shortfall: Math.max(0, goal - seconds) };
 }
 
+type Strip = { gain: number; orientation: number };
+export interface RehearsalMixer {
+  outgoing: Strip;
+  incoming: Strip;
+  side: number;
+  curve: number;
+  reverse: boolean;
+}
+
 // Compare candidate entries using decoded samples only. Never touch the live transport.
 export function rehearse(
   a: DeckAudio,
@@ -112,9 +122,31 @@ export function rehearse(
   duration: number,
   ratio = 1,
   phrase?: { bar: number; first: number },
+  mixer?: RehearsalMixer,
 ) {
   const sample = (d: DeckAudio, s: number, c: number) =>
     (d.mix[c] ?? d.mix[0])?.[Math.floor(s * d.sampleRate)] ?? 0;
+  // Share the live engine's crossfader law. Precompute once for all candidates.
+  const count = Math.max(256, Math.min(64000, Math.floor(duration * 4000)));
+  const gains = (strip: Strip | undefined, fallback: number) => {
+    const side = mixer?.side ?? -1;
+    const orientation = orientationFromValue(strip?.orientation ?? fallback);
+    const gain = strip?.gain ?? 1;
+    const table = new Float32Array(1025);
+    for (let i = 0; i < table.length; i++)
+      table[i] =
+        gain *
+        crossfaderGainForChannel(
+          orientation,
+          side * (1 - (2 * i) / 1024),
+          mixer?.curve ?? 0.5,
+          mixer?.reverse ?? false,
+        );
+    return table;
+  };
+  const send = gains(mixer?.outgoing, 0),
+    receive = gains(mixer?.incoming, 2);
+  const blocked = send[0]! < 1e-6 || receive[1024]! < 1e-6;
   const tests = [...new Set(entries)]
     .filter((x) => x >= 0 && x + duration * ratio <= b.frames / b.sampleRate + 0.01)
     .slice(0, 12);
@@ -124,28 +156,66 @@ export function rehearse(
         quiet = 0,
         level = 0,
         late = 0,
-        early = 0;
-      const count = Math.max(256, Math.min(64000, Math.floor(duration * 4000)));
+        early = 0,
+        rawLate = 0,
+        middle = 0,
+        middleN = 0,
+        lateN = 0,
+        earlyN = 0;
+      let maxTrim = 10 ** (6 / 20);
       for (let j = 0; j < count; j++) {
         const x = j / count,
           t = duration * x;
         for (let c = 0; c < 2; c++) {
           const before = sample(a, out + t, c),
             after = sample(b, into + t * ratio, c);
-          const y = before * Math.cos((x * Math.PI) / 2) + after * Math.sin((x * Math.PI) / 2);
+          const k = Math.round(x * 1024);
+          const left = before * send[k]!,
+            right = after * receive[k]!;
+          const y = left + right;
+          // Bound a suggested increase against both the blend and the incoming
+          // deck alone. Don't rely on phase cancellation to create headroom.
+          if (Math.abs(right) > 1e-6)
+            maxTrim = Math.min(maxTrim, Math.max(0, 0.99 - Math.abs(left)) / Math.abs(right));
+          if (Math.abs(after) > 1e-6 && receive[1024]! > 0)
+            maxTrim = Math.min(maxTrim, 0.99 / (Math.abs(after) * receive[1024]!));
           peak = Math.max(peak, Math.abs(y));
           level += y * y;
-          if (x > 0.75) late += after * after;
-          if (x < 0.25) early += before * before;
+          if (x >= 0.75) {
+            rawLate += after * after;
+            late += (after * receive[1024]!) ** 2;
+            lateN++;
+          }
+          if (x < 0.25) {
+            early += (before * send[0]!) ** 2;
+            earlyN++;
+          }
+          if (x >= 0.4 && x < 0.6) {
+            middle += y * y;
+            middleN++;
+          }
           if (Math.abs(y) < 0.0001) quiet++;
         }
       }
       const clash = !!(a.stems && b.stems && vocalOverlap(a, b, out, into, duration, 1, ratio));
-      const silent = late / count < 1e-9;
-      const deltaDb = 10 * Math.log10((late + 1e-8) / (early + 1e-8));
+      // A muted strip must never cause Auto DJ to discard a good track.
+      const silent = rawLate / lateN < 1e-9;
+      const startPower = early / earlyN,
+        endPower = late / lateN;
+      const deltaDb = 10 * Math.log10((endPower + 1e-12) / (startPower + 1e-12));
+      const dipDb = Math.max(
+        0,
+        10 * Math.log10((Math.min(startPower, endPower) + 1e-12) / (middle / middleN + 1e-12)),
+      );
+      const trimDb =
+        blocked || silent || startPower < 1e-9 || maxTrim <= 0
+          ? null
+          : Math.max(-6, Math.min(-deltaDb, 20 * Math.log10(maxTrim)));
       const bars = phrase && phrase.bar > 0 ? (into - phrase.first) / phrase.bar / 8 : 0;
       const offset = Math.abs(bars - Math.round(bars));
       const risk =
+        (blocked ? 100 : 0) +
+        Math.max(0, dipDb - 3) * 0.08 +
         offset * 0.5 +
         Math.max(0, Math.abs(deltaDb) - 4) * 0.05 +
         (silent ? 100 : 0) +
@@ -158,6 +228,9 @@ export function rehearse(
         clash,
         peak,
         deltaDb,
+        dipDb,
+        trimDb,
+        blocked,
         score: Math.max(0, Math.round(100 - 40 * risk)),
         rms: Math.sqrt(level / (2 * count)),
         risk,

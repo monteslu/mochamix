@@ -301,6 +301,8 @@ export class AutoDj {
   private handoffs: {
     score: number;
     deltaDb: number;
+    dipDb: number;
+    blocked: boolean;
     from: string;
     to: string;
     recovery: string;
@@ -325,6 +327,17 @@ export class AutoDj {
           this.deps.bus.get(this.g(d), DeckKeys.firstBeatFrame) >= 0 &&
           !this.deps.bus.get(this.g(d), DeckKeys.variableTempo),
       );
+    const { bus } = this.deps;
+    const strip = (d: number) => {
+      const group = this.g(d);
+      return {
+        gain:
+          bus.get(group, DeckKeys.mute) > 0.5
+            ? 0
+            : bus.get(group, DeckKeys.pregain) * bus.get(group, DeckKeys.volume),
+        orientation: bus.get(group, DeckKeys.orientation),
+      };
+    };
     const profile = phraseProfile(marks(b));
     const entries = fixed
       ? [fixed.into]
@@ -348,13 +361,20 @@ export class AutoDj {
               Math.max(x.seconds, fixed?.out ?? x.duration - seconds),
               entries,
               seconds,
-              grid ? ratio : 1,
+              grid && fixed?.strategy !== 'natural' ? ratio : 1,
               grid
                 ? {
                     bar: 240 / y.bpm,
                     first: this.deps.bus.get(this.g(b), DeckKeys.firstBeatFrame) / right.sampleRate,
                   }
                 : undefined,
+              {
+                outgoing: strip(a),
+                incoming: strip(b),
+                side: a === 0 ? -1 : 1,
+                curve: bus.get(MASTER, MasterKeys.crossfaderCurve),
+                reverse: bus.get(MASTER, MasterKeys.crossfaderReverse) > 0.5,
+              },
             )
           : [],
     };
@@ -768,6 +788,8 @@ export class AutoDj {
         this.handoffs.push({
           score: choice.score,
           deltaDb: choice.deltaDb,
+          dipDb: choice.dipDb,
+          blocked: choice.blocked,
           from: getDeckTrack(a).title ?? '',
           to: getDeckTrack(b).title ?? '',
           recovery: this.recovery,

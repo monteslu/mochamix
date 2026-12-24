@@ -48,6 +48,10 @@ If Cheerion is running with its phone remote, use `liveEdit` with `{"op":"connec
 
 **Rehearse silently** ranks entries from the loaded audio. The score estimates peak risk, silence, vocal overlap, relative level and distance from an eight-bar boundary where the grid is usable. **Review transitions** shows up to 100 rehearsal estimates from completed smart blends in the current run. Check the actual recording separately. Creative stem mashups require compatible detected keys.
 
+Rehearsal takes the current channel trims, faders, mutes, crossfader routing, curve and reverse switch into account. A center dip means the middle fifth of the blend falls more than 3 dB below the quieter endpoint. Check the curve and listen for cancellation. A routing warning means a channel is effectively silent at its end of the fade. A muted channel does not make Auto DJ discard a track as silent.
+
+The director returns `dipDb`, `blocked` and an optional `trimDb` recommendation for each entry. The suggested adjustment is relative to the incoming gain, limited to 6 dB either way. It never moves the knob. The calculation samples decoded audio and cannot predict every transient, time-stretch artifact, EQ move, stem mute, effect or limiter response.
+
 Connect Cheerion to use its phone preferences on the next plan. Funk and disco tags favor funk requests. Variation discourages repeating an artist, bass preference increases the weight of compatible keys, and drop preference favors higher tempos during builds. Disconnect to stop using the shared settings. Local DJ ratings are separate.
 
 ### Render an offline set

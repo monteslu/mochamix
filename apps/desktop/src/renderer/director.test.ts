@@ -58,3 +58,36 @@ it('applies explicit shared votes without changing the source library', () => {
   expect(planSet(pool, brief, { songs: {}, pairs: {}, shared: { funk: 1 } }, 4).set[0]?.id).toBe(1);
   expect(planSet(pool, brief, { songs: {}, pairs: {} }, 4).set[0]?.id).toBe(0);
 });
+
+it('uses the actual mixer curve, detects center cancellation and distinguishes mute from silence', () => {
+  const d = {
+    title: 'test',
+    frames: 4000,
+    sampleRate: 1000,
+    mix: [new Float32Array(4000).fill(0.2)],
+    stems: null,
+  };
+  const mixer = {
+    side: -1,
+    curve: 0.5,
+    reverse: false,
+    outgoing: { orientation: 0, gain: 1 },
+    incoming: { orientation: 2, gain: 0.5 },
+  };
+  const check = () => rehearse(d, d, 0, [0], 4, 1, undefined, mixer)[0]!;
+  expect(check().deltaDb).toBeCloseTo(-6.02, 2);
+  expect(check().trimDb).toBeCloseTo(6, 1);
+  mixer.incoming.gain = 1;
+  const neutral = check();
+  mixer.curve = 4;
+  expect(check().dipDb).toBeGreaterThan(8);
+  expect(check().score).toBeLessThan(neutral.score);
+  mixer.curve = 0.5;
+  const inverted = { ...d, mix: [new Float32Array(4000).fill(-0.2)] };
+  expect(rehearse(d, inverted, 0, [0], 4)[0]!.dipDb).toBeGreaterThan(10);
+  mixer.incoming.gain = 0;
+  expect(check()).toMatchObject({ silent: false, blocked: true, trimDb: null });
+  mixer.incoming.gain = 1;
+  mixer.reverse = true;
+  expect(check().blocked).toBe(true);
+});

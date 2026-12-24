@@ -2,6 +2,15 @@ import { useEffect, useState } from 'react';
 import { useDj } from './dj-context.js';
 import type { Direction } from './director.js';
 import type { Energy } from './smart-dj.js';
+function mixNotes(t: { dipDb: number; blocked: boolean; trimDb?: number | null }) {
+  if (t.blocked) return ' · check mute, level and crossfader routing';
+  return (
+    (t.dipDb > 3 ? ' · center dip ' + t.dipDb.toFixed(1) + ' dB' : '') +
+    (t.trimDb != null && Math.abs(t.trimDb) >= 1
+      ? ' · try incoming gain ' + (t.trimDb > 0 ? '+' : '') + t.trimDb.toFixed(1) + ' dB'
+      : '')
+  );
+}
 export function DirectorPanel() {
   const { autodj: d } = useDj();
   const [venue, V] = useState('Club'),
@@ -41,6 +50,9 @@ export function DirectorPanel() {
           to: string;
           score: number;
           deltaDb: number;
+          dipDb: number;
+          blocked: boolean;
+          trimDb?: number | null;
           recovery: string;
         }[];
         R(
@@ -56,7 +68,9 @@ export function DirectorPanel() {
                       t.score +
                       '/100 · ' +
                       t.deltaDb.toFixed(1) +
-                      ' dB ' +
+                      ' dB' +
+                      mixNotes(t) +
+                      ' ' +
                       t.recovery,
                   )
                   .join('\n')
@@ -70,6 +84,9 @@ export function DirectorPanel() {
           clash: boolean;
           peak: number;
           deltaDb: number;
+          dipDb: number;
+          blocked: boolean;
+          trimDb?: number | null;
         }[];
         R(
           tests.length
@@ -83,6 +100,7 @@ export function DirectorPanel() {
                       '/100 · ' +
                       t.deltaDb.toFixed(1) +
                       ' dB' +
+                      mixNotes(t) +
                       (t.silent ? ' · silent' : '') +
                       (t.peak > 1 ? ' · hot peak' : '') +
                       (t.clash ? ' · overlapping vocals' : ''),

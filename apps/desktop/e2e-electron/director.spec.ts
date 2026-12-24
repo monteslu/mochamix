@@ -87,6 +87,19 @@ test('accepts live energy direction, completes a blend and reports the rehearsal
     const loaded = () =>
       page.evaluate(() => (window as any).__dj.bus.get('[Channel2]', 'track_loaded'));
     await expect.poll(loaded, { timeout: 10000 }).toBe(1);
+    const trim = (value: number) =>
+      page.evaluate((v) => (window as any).__dj.bus.set('[Channel2]', 'pregain', v), value);
+    await trim(1);
+    const baseline = result(await mcp('director', { op: 'rehearse' })).tests[0];
+    await trim(0.5);
+    const quieter = result(await mcp('director', { op: 'rehearse' })).tests[0];
+    expect(quieter.deltaDb - baseline.deltaDb).toBeCloseTo(-6.02, 1);
+    expect(quieter.blocked).toBe(false);
+    expect(quieter.dipDb).toBeGreaterThanOrEqual(0);
+    expect(await page.evaluate(() => (window as any).__dj.bus.get('[Channel2]', 'pregain'))).toBe(
+      0.5,
+    );
+    await trim(1);
     const feedback = result(await mcp('director', { op: 'feedback', energy: 'build' }));
     expect(feedback.set[0].stage).toBe('build');
     await expect.poll(loaded).toBe(1);
