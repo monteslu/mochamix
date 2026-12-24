@@ -10,6 +10,7 @@ export interface DeckAudio {
   mix: Float32Array[];
   /** NI-Stems order: drums, bass, other, vocals (planar channels each), or null. */
   stems: Float32Array[][] | null;
+  sections?: {at:number;label:string}[];
   title: string;
 }
 

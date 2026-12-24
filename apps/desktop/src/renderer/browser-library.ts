@@ -13,6 +13,7 @@ import type { DjApi, LibTrack, StoredCue } from '../shared/ipc.js';
 export function browserLibrary(
   lib: Map<number, LibTrack>,
   webCues = new Map<number, StoredCue[]>(),
+  locked = new Set<number>(),
 ) {
   type List = { name: string; ids: number[] };
   const playlists = new Map<number, List>(),
@@ -48,7 +49,7 @@ export function browserLibrary(
     downbeats = new Map<number, Uint8Array>();
   const lyrics = new Map<number, Awaited<ReturnType<DjApi['libraryLyrics']>>>();
   const analyzed = new Set([...lib.keys()]);
-  const locked = new Set<number>();
+
   return {
     libraryImportFile: async (sr) => {
       const file = await new Promise<File | null>((resolve) => {

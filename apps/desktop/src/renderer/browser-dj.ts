@@ -235,7 +235,7 @@ export function makeBrowserDj(demo?: {
   const fileFor = async (t: LibTrack & { mp3File?: string }): Promise<LoadedFile> => {
     if (uploads.has(t.id)) {
       const file = uploads.get(t.id)!;
-      return { ...file, data: file.data.slice(0) };
+      return { ...file, data: file.data.slice(0), meta: { ...file.meta, bpmLocked: locked.has(t.id), bpm: t.bpm, firstBeatFrame: t.firstBeatFrame } };
     }
     const su = stemUrl.get(t.id);
     if (su) {
@@ -270,7 +270,8 @@ export function makeBrowserDj(demo?: {
     };
   };
 
-  const collection=browserLibrary(lib,webCues)
+  const locked = new Set<number>();
+  const collection=browserLibrary(lib,webCues,locked)
   return {
     ...collection,
     // Web demo: open your own audio via a file picker. Reads the file in-browser, adds a

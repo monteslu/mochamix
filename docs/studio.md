@@ -77,3 +77,7 @@ node scripts/review-set.mjs rehearsal
 Choose a new output directory. The renderer uses two to fifteen tracks, preserves the planned opener, and minimizes tempo jumps and key conflicts over the remaining order. It times the drum overlaps in eight or sixteen bars. The vocal passages keep their original speed. If the target duration cannot fit the handles, change the requested minutes or the selection. Creative mode adds short rolls and scratches.
 
 The output includes a 256 kbps MP3 and a transition log. The recording check decodes the MP3, verifies frame count and reports sample clipping, silence, level changes and midpoint dips. Open `Listen.html` alongside the audio. Use the buttons to jump to blends and compare the four bars on each side of a drop. Export notes to keep a copy outside the browser. This offline renderer runs independently of the live deck transports.
+
+### Using a Cheerion Stem MP4
+
+Load the five-track file directly. On a fresh load the web and desktop decks can read its constant 4/4 grid and section names. The first downbeat is measured in decoded seconds, including encoder delay. Keep any saved grid edits and section markers you prefer. Smart DJ tries the first downbeat and snaps automatic entry candidates to nearby beats when both decks have compatible fixed grids. A saved pair keeps its exact entry point. Variable tempo tracks continue to use their own timing.

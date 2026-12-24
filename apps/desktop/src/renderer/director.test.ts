@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { planSet, phaseMiss, rehearse, dynamics, type ProgramTrack } from './director.js';
+import { gridEntries, planSet, phaseMiss, rehearse, dynamics, type ProgramTrack } from './director.js';
 it('accounts for overlap, excludes repeats and applies genre feedback', () => {
   const pool = [1, 2, 3].map(
     (id) =>
@@ -90,4 +90,9 @@ it('uses the actual mixer curve, detects center cancellation and distinguishes m
   mixer.incoming.gain = 1;
   mixer.reverse = true;
   expect(check().blocked).toBe(true);
+});
+
+it('offers beat one and snaps automatic entries without overrunning a full fade', () => {
+  expect(gridEntries([0, 16.18, 16.31, 18.21], 0.25, 120, 18)).toEqual([0.25, 16.25]);
+  expect(gridEntries([0, 2], 1, 120, 0.5)).toEqual([0, 2]);
 });

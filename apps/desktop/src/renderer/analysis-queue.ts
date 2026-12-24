@@ -1,3 +1,4 @@
+import { embeddedGrid } from '../shared/kara.js';
 /**
  * Background analysis queue — analyzes tracks the library hasn't processed yet,
  * one at a time, off the critical path. Runs on app load (existing unanalyzed
@@ -188,7 +189,11 @@ export class AnalysisQueue {
     // ArrayBuffer. No SharedArrayBuffer, no live-context retention: the buffer is
     // transferred to the worker and freed on the main thread immediately, so hundreds
     // of tracks don't pile up and exhaust the renderer heap.
+    // decodeAudioData detaches the input. Read upload metadata first.
+    const embedded = file.isStem && file.path?.startsWith('upload://')
+      ? embeddedGrid(file.data, Infinity) : null;
     const audio = await decodeForAnalysis(file.data);
+    const grid = embedded && embedded.firstDownbeat < audio.frames / audio.sampleRate ? embedded : null;
 
     // Everything heavy (peaks + beat + key) happens IN THE WORKER, off the main thread.
     const r = await this.analysis.analyze(audio, /* computePeaks */ true);
@@ -213,11 +218,13 @@ export class AnalysisQueue {
         : undefined;
 
     await window.dj.librarySetAnalysis(id, {
-      bpm: r.bpm,
-      firstBeatFrame: r.firstBeatFrame,
+      bpm: grid?.bpm ?? r.bpm,
+      firstBeatFrame: grid
+        ? Math.round(grid.firstDownbeat * (this.engine.audioContext?.sampleRate ?? audio.sampleRate))
+        : r.firstBeatFrame,
       key: r.camelot,
       waveform: waveform ?? undefined,
-      downbeats,
+      downbeats: grid ? undefined : downbeats,
       analyzedAt: Date.now(),
     });
     console.log(

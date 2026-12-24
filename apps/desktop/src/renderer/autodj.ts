@@ -4,6 +4,7 @@ import {
   planSet,
   dynamics,
   identity,
+  gridEntries,
   phraseProfile,
   rehearse,
   phaseMiss,
@@ -359,7 +360,10 @@ export class AutoDj {
               left,
               right,
               Math.max(x.seconds, fixed?.out ?? x.duration - seconds),
-              entries,
+              grid && !fixed
+                ? gridEntries(entries, bus.get(this.g(b), DeckKeys.firstBeatFrame) / right.sampleRate,
+                    y.bpm, y.duration - seconds * ratio)
+                : entries,
               seconds,
               grid && fixed?.strategy !== 'natural' ? ratio : 1,
               grid

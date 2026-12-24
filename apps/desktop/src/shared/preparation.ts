@@ -9,6 +9,7 @@ export interface Request {
 export interface Grid {
   bpm: number;
   firstDownbeat: number;
+  sections?: { at: number; label: string }[];
   cues: { name: string; sec: number }[];
 }
 export interface Preview {

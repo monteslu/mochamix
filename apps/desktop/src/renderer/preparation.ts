@@ -82,7 +82,7 @@ export function pair(a: number, b: number) {
   return x && y ? saved<Plan | null>('pair/' + x + '/' + y, null) : null;
 }
 export function marks(d: number) {
-  return saved<Mark[]>('marks/' + getDeckTrack(d).libraryId, []);
+  return saved<Mark[]>('marks/' + getDeckTrack(d).libraryId, getDeckAudio(d)?.sections ?? []);
 }
 export function bars(bus: ControlBus, d: number) {
   const a = getDeckAudio(d),

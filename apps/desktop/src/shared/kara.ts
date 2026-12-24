@@ -1,3 +1,4 @@
+import { parseGrid } from './stem-grid.js';
 import { z } from 'zod';
 import type { LyricLine } from './lyrics.js';
 const time = z.number().finite().nonnegative();
@@ -44,7 +45,7 @@ export function parseKara(value: unknown): LyricLine[] {
 }
 
 // Read only the iTunes free-form atom. Skip media payloads without copying them.
-export function embeddedKara(buffer: ArrayBuffer): LyricLine[] {
+function embedded<T>(buffer: ArrayBuffer, tag: string, parse: (value: unknown) => T): T | null {
   const bytes = new DataView(buffer),
     decoder = new TextDecoder();
   function text(start: number, end: number) {
@@ -60,12 +61,12 @@ export function embeddedKara(buffer: ArrayBuffer): LyricLine[] {
       i += size;
     }
   }
-  function read(start: number, end: number, depth: number): LyricLine[] {
-    if (depth > 6) return [];
+  function read(start: number, end: number, depth: number): T | null {
+    if (depth > 6) return null;
     for (const b of boxes(start, end)) {
       if (['moov', 'udta', 'meta', 'ilst'].includes(b.kind)) {
         const lines = read(b.data + (b.kind === 'meta' ? 4 : 0), b.end, depth + 1);
-        if (lines.length) return lines;
+        if (lines != null) return lines;
       } else if (b.kind === '----' && b.end - b.data < 2001000) {
         let mean = '',
           name = '',
@@ -75,14 +76,21 @@ export function embeddedKara(buffer: ArrayBuffer): LyricLine[] {
           if (item.kind === 'name') name = text(item.data + 4, item.end);
           if (item.kind === 'data') payload = text(item.data + 8, item.end);
         }
-        if (mean === 'com.stems' && name === 'kara') return parseKara(JSON.parse(payload));
+        if (mean === 'com.stems' && name === tag) return parse(JSON.parse(payload));
       }
     }
-    return [];
+    return null;
   }
   try {
     return read(0, buffer.byteLength, 0);
   } catch {
-    return [];
+    return null;
   }
+}
+
+export function embeddedKara(buffer: ArrayBuffer) {
+  return embedded(buffer, 'kara', parseKara) ?? [];
+}
+export function embeddedGrid(buffer: ArrayBuffer, duration: number) {
+  return embedded(buffer, 'kgrd', (value) => parseGrid(value, duration));
 }

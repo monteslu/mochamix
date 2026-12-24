@@ -113,6 +113,18 @@ export interface RehearsalMixer {
   reverse: boolean;
 }
 
+// Quantize automatic entries only. Fixed pairs and variable grids bypass this.
+export function gridEntries(entries: number[], first: number, bpm: number, latest: number) {
+  const beat = 60 / bpm;
+  if (!(beat > 0 && Number.isFinite(beat) && first >= 0 && first <= latest)) return entries;
+  const result = new Set<number>([first]);
+  for (const at of entries) {
+    const snapped = first + Math.round((at - first) / beat) * beat;
+    if (snapped >= 0 && snapped <= latest) result.add(snapped);
+  }
+  return [...result];
+}
+
 // Compare candidate entries using decoded samples only. Never touch the live transport.
 export function rehearse(
   a: DeckAudio,

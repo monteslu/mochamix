@@ -3,45 +3,10 @@ export {parseKara} from '../shared/kara.js'
 import { readFile, stat } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { parseFile } from 'music-metadata';
-import { z } from 'zod';
+import {parseGrid} from '../shared/stem-grid.js'
+export {parseGrid} from '../shared/stem-grid.js'
 import { looksLikeLrc, parseLrc, type Lyrics } from '../shared/lyrics.js';
 import type { Grid } from '../shared/preparation.js';
-
-const time = z.number().finite().nonnegative();
-const kgrd = z.object({
-  version: z.literal(1),
-  timeBase: z.enum(['decoded', 'decoded (includes encoderDelaySamples of AAC priming)']).optional(),
-  grid: z.object({
-    bpm: z.number().min(20).max(400),
-    firstDownbeat: time,
-    beatsPerBar: z.literal(4),
-    constant: z.literal(true),
-  }),
-  cues: z
-    .array(
-      z.object({
-        name: z.string().trim().min(1).max(200),
-        bar: z.number().int().positive().optional(),
-        sec: time.optional(),
-      }),
-    )
-    .max(512)
-    .default([]),
-});
-export function parseGrid(value: unknown, duration: number): Grid {
-  const { grid, cues } = kgrd.parse(value);
-  const { bpm, firstDownbeat } = grid;
-  const mapped = cues.map((c) => ({
-    name: c.name,
-    sec: c.sec ?? firstDownbeat + (((c.bar ?? NaN) - 1) * 240) / bpm,
-  }));
-  if (
-    !(firstDownbeat < duration) ||
-    mapped.some((c) => !Number.isFinite(c.sec) || c.sec >= duration)
-  )
-    throw Error('Outside track');
-  return { bpm, firstDownbeat, cues: mapped };
-}
 
 export function sidecars(path: string) {
   const base = path.slice(0, path.length - extname(path).length).replace(/\.stem$/i, '');

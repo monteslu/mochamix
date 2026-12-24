@@ -1,3 +1,4 @@
+import {embeddedGrid} from '../shared/kara.js'
 import {restorePrep} from './preparation.js';
 /**
  * Shared track-load pipeline. Both the Deck (drop / file-picker) and the Library
@@ -372,6 +373,14 @@ async function loadStemFile(
     const tPeaks = performance.now();
 
     const m = { ...(src.file.meta ?? {}), ...(src.meta ?? {}) };
+    // Use decoded seconds so the embedded phase survives sample-rate changes.
+    // A library grid or lock always wins over file metadata.
+    const grid = embeddedGrid(src.file.data, dur);
+    if (grid && !m.bpmLocked && !m.constantGrid && (!(m.bpm && m.bpm > 0) || (src.file.path?.startsWith('upload://') && m.bpm === grid.bpm))) {
+      m.bpm = grid.bpm;
+      m.firstBeatFrame = Math.round(grid.firstDownbeat * sampleRate);
+      m.constantGrid = true;
+    }
     setDeckTrack(deckIndex, {
       peaks,
       stemPeaks,
@@ -393,6 +402,7 @@ async function loadStemFile(
       frames,
       mix: ch,
       stems: stemChans,
+      sections: grid?.sections,
       title: m.title ?? src.file.name.replace(/\.[^.]+$/, ''),
     });
     const cuesReady = cuePersistence()?.restore(deckIndex, src.libraryId ?? null, soundBounds(ch, frames));
