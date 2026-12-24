@@ -58,8 +58,9 @@ export function createPerformance(bus: ControlBus, engine: Engine) {
       const g = channel(a.deck, true);
       const track = getDeckTrack(a.deck - 1);
       return {
-        deck: a.deck, title: track.title,
-        ...mixWindow(key => bus.get(g, key), track.hotcueLabels, a.bars ?? 8),
+        deck: a.deck,
+        title: track.title,
+        ...mixWindow((key) => bus.get(g, key), track.hotcueLabels, a.bars ?? 8),
       };
     },
     title: (n: number) => getDeckAudio(n - 1)?.title,
@@ -114,8 +115,22 @@ export function createPerformance(bus: ControlBus, engine: Engine) {
               cut = !!step.cut;
               bus.set(g, D.volume, cut ? 0 : volume);
             }
-            bus.set(g, D.scratchRate, step.rate);
+            const start = deadline;
             deadline += step.ms;
+            // Ease into each change of direction while keeping the gesture on its original clock.
+            const initial = bus.get(g, D.scratchRate);
+            const ramp = a.op === 'custom' ? 0 : Math.min(step.ms * 0.25, 35);
+            for (let k = 1; k <= 3 && ramp > 0; k++) {
+              if (controller.signal.aborted) return { stopped: true };
+              bus.set(
+                g,
+                D.scratchRate,
+                initial + (step.rate - initial) * (0.5 - 0.5 * Math.cos((Math.PI * k) / 4)),
+              );
+              await wait(Math.max(0, start + (ramp * k) / 3 - performance.now()));
+            }
+            if (controller.signal.aborted) return { stopped: true };
+            bus.set(g, D.scratchRate, step.rate);
             await wait(Math.max(0, deadline - performance.now()));
           }
         return { stopped: controller.signal.aborted, durationMs: duration };

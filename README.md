@@ -7,7 +7,7 @@ A modern, open-source, **stem-native DJ application** built entirely in web tech
 Electron + Web Audio + WASM + WebGPU. The performance workflow of apps like VirtualDJ
 (live stem mashups, stems-on-pads, beat sync) with the freedom of open source, and free.
 
-Proof you can build just about anything with web tech.
+[Rehearse a transition](docs/studio.md#rehearsal-and-shared-preferences) before you go live. Check for overlapping vocals, compare entry points and use feedback from Cheerion on your next plan. The desktop source build also includes [offline set review tools](docs/studio.md#render-an-offline-set).
 
 ![MochaMix: two decks with live stem pads, beatgrids, EQ/crossfader, and a searchable library](https://raw.githubusercontent.com/monteslu/mochamix/main/mochamix_screenshot.png)
 

@@ -11,7 +11,9 @@ export type Brief = {
   creative?: boolean;
 };
 export type ProgramTrack = Candidate & { duration?: number | null };
+export type Taste = Partial<Record<'funk' | 'variation' | 'bass' | 'drop', number>>;
 export type Memory = {
+  shared?: Taste;
   songs: Record<string, number>;
   pairs: Record<string, number>;
   genres?: Record<string, number>;
@@ -67,6 +69,12 @@ export function planSet(
       const style = tokens.some((x) => meta.includes(x));
       const harmonic =
         prior && areKeysCompatible(parseAnyKey(prior.key ?? ''), parseAnyKey(t.key ?? ''));
+      const shared = memory.shared;
+      const bias =
+        (/funk|disco|groove/.test(meta) ? (shared?.funk ?? 0) * 0.2 : 0) +
+        (prior && prior.artist === t.artist ? -(shared?.variation ?? 0) * 0.2 : 0) +
+        (stage === 'build' && t.bpm > target ? (shared?.drop ?? 0) * 0.12 : 0) +
+        (harmonic ? (shared?.bass ?? 0) * 0.08 : 0);
       const taste =
         (memory.songs[name] ?? 0) +
         (memory.genres?.[JSON.stringify(t.genre?.toLowerCase())] ?? 0) * 0.55 +
@@ -74,6 +82,7 @@ export function planSet(
       const fit = t.bpm ? Math.max(-1, 1 - Math.abs(t.bpm / target - 1) * 7) : 0;
       const value =
         fit +
+        bias +
         Number(style) * 0.65 +
         (harmonic ? 0.35 : 0) +
         Math.tanh(taste) * 0.6 +
@@ -102,6 +111,7 @@ export function rehearse(
   entries: number[],
   duration: number,
   ratio = 1,
+  phrase?: { bar: number; first: number },
 ) {
   const sample = (d: DeckAudio, s: number, c: number) =>
     (d.mix[c] ?? d.mix[0])?.[Math.floor(s * d.sampleRate)] ?? 0;
@@ -113,7 +123,8 @@ export function rehearse(
       let peak = 0,
         quiet = 0,
         level = 0,
-        late = 0;
+        late = 0,
+        early = 0;
       const count = Math.max(256, Math.min(64000, Math.floor(duration * 4000)));
       for (let j = 0; j < count; j++) {
         const x = j / count,
@@ -125,14 +136,32 @@ export function rehearse(
           peak = Math.max(peak, Math.abs(y));
           level += y * y;
           if (x > 0.75) late += after * after;
+          if (x < 0.25) early += before * before;
           if (Math.abs(y) < 0.0001) quiet++;
         }
       }
       const clash = !!(a.stems && b.stems && vocalOverlap(a, b, out, into, duration, 1, ratio));
       const silent = late / count < 1e-9;
+      const deltaDb = 10 * Math.log10((late + 1e-8) / (early + 1e-8));
+      const bars = phrase && phrase.bar > 0 ? (into - phrase.first) / phrase.bar / 8 : 0;
+      const offset = Math.abs(bars - Math.round(bars));
       const risk =
-        (silent ? 100 : 0) + Math.max(0, peak - 1) * 3 + quiet / (2 * count) + (clash ? 1 : 0);
-      return { into, silent, clash, peak, rms: Math.sqrt(level / (2 * count)), risk };
+        offset * 0.5 +
+        Math.max(0, Math.abs(deltaDb) - 4) * 0.05 +
+        (silent ? 100 : 0) +
+        Math.max(0, peak - 1) * 3 +
+        quiet / (2 * count) +
+        (clash ? 1 : 0);
+      return {
+        into,
+        silent,
+        clash,
+        peak,
+        deltaDb,
+        score: Math.max(0, Math.round(100 - 40 * risk)),
+        rms: Math.sqrt(level / (2 * count)),
+        risk,
+      };
     })
     .sort((x, y) => x.risk - y.risk);
 }
@@ -180,4 +209,10 @@ export function dynamics(d: DeckAudio, bpm: number) {
     previous = db;
   }
   return windows;
+}
+
+export function compatible(a: string | null, b: string | null) {
+  const left = parseAnyKey(a ?? ''),
+    right = parseAnyKey(b ?? '');
+  return !!left && !!right && areKeysCompatible(left, right);
 }

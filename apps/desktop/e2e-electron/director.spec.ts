@@ -42,6 +42,16 @@ test('Cheerion phone direction and background edit reaches an empty deck', async
     await expect
       .poll(() => page.evaluate(() => (window as any).__dj.autodj.energy), { timeout: 10000 })
       .toBe('build');
+    const vote = async (delta: number) =>
+      fetch(url, {
+        method: 'POST',
+        body: JSON.stringify({ op: 'preference', signal: 'funk', delta }),
+      });
+    expect((await vote(1)).ok).toBe(true);
+    await expect
+      .poll(() => page.evaluate(() => (window as any).__dj.autodj.shared.funk), { timeout: 8000 })
+      .toBeGreaterThan(0);
+    expect((await vote(0)).ok).toBe(true);
     const edit = result(await mcp('liveEdit', { op: 'edit', bpm: 126, bars: 2, deck: 2 }));
     expect(edit.task).toBeTruthy();
     await expect
@@ -60,6 +70,33 @@ test('Cheerion phone direction and background edit reaches an empty deck', async
       })
       .toBeGreaterThanOrEqual(2);
     expect(await page.evaluate(() => (window as any).__dj.performance.title(2))).toBe(id);
+  } finally {
+    await close();
+  }
+});
+test('accepts live energy direction, completes a blend and reports the rehearsal', async () => {
+  const { page, mcp, profile, close } = await launchApp(undefined, ['--mute-audio']);
+  try {
+    await mcp('library', { op: 'addFolder', path: makeMusicFolder(profile, 5) });
+    const brief = { venue: 'club', crowd: 'dance', minutes: 1, creative: true, curve: ['steady'] };
+    const plan = result(await mcp('director', { op: 'queue', brief }));
+    expect(plan.set.length).toBeGreaterThan(1);
+    await page.locator('.pl-item', { hasText: 'Auto DJ' }).click();
+    await page.evaluate(() => (window as any).__dj.bus.set('[AutoDJ]', 'transition_time', 4));
+    await page.locator('.autodj-bar button', { hasText: 'start Auto DJ' }).click();
+    const loaded = () =>
+      page.evaluate(() => (window as any).__dj.bus.get('[Channel2]', 'track_loaded'));
+    await expect.poll(loaded, { timeout: 10000 }).toBe(1);
+    const feedback = result(await mcp('director', { op: 'feedback', energy: 'build' }));
+    expect(feedback.set[0].stage).toBe('build');
+    await expect.poll(loaded).toBe(1);
+    await page.locator('.autodj-bar button', { hasText: 'fade now' }).click();
+    await expect
+      .poll(async () => result(await mcp('director', { op: 'status' })).handoffs.length, {
+        timeout: 15000,
+      })
+      .toBe(1);
+    expect(await page.evaluate(() => (window as any).__dj.bus.get('[Channel2]', 'play'))).toBe(1);
   } finally {
     await close();
   }

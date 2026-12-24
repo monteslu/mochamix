@@ -36,3 +36,25 @@ it('detects a right-only entry after a silent intro', () => {
   expect(tests.map((t) => t.silent)).toEqual([false, true]);
   expect(dynamics(d, 120)[1]!.change).toBeGreaterThan(10);
 });
+
+it('prioritizes phrase starts and reports level changes', () => {
+  const d = {
+    frames: 40000,
+    sampleRate: 1000,
+    title: 'test',
+    mix: [new Float32Array(40000).fill(0.4)],
+    stems: null,
+  };
+  const tests = rehearse(d, d, 0, [8, 16], 8, 1, { first: 0, bar: 2 });
+  expect(tests[0]!.into).toBe(16);
+  expect(tests[0]!.score).toBeGreaterThan(tests[1]!.score);
+  expect(tests[0]!.deltaDb).toBeCloseTo(0, 2);
+});
+it('applies explicit shared votes without changing the source library', () => {
+  const pool = ['pop', 'funk'].map(
+    (genre, id) => ({ id, genre, title: String(id), duration: 120, bpm: 115 }) as ProgramTrack,
+  );
+  const brief = { minutes: 1, curve: ['steady' as const], venue: '', crowd: '' };
+  expect(planSet(pool, brief, { songs: {}, pairs: {}, shared: { funk: 1 } }, 4).set[0]?.id).toBe(1);
+  expect(planSet(pool, brief, { songs: {}, pairs: {} }, 4).set[0]?.id).toBe(0);
+});

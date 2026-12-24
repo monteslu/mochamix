@@ -43,3 +43,33 @@ Call the MCP tool `director` with this preview request.
 Review the shortfall in seconds before sending the same brief with `op` set to `queue`. Use `status` for the queue and recovery message, `rehearse` with both decks loaded, or `{"op":"feedback","energy":"ease"}` to redirect the set.
 
 If Cheerion is running with its phone remote, use `liveEdit` with `{"op":"connect"}`, check the project, then request an edit such as `{"op":"edit","bpm":124,"bars":8,"deck":2}`. A task ID means rendering has started. Check the delivery status before requesting another edit. Use `{"op":"disconnect"}` to end the link. Keep the phone URL private.
+
+### Rehearsal and shared preferences
+
+**Rehearse silently** ranks entries from the loaded audio. The score estimates peak risk, silence, vocal overlap, relative level and distance from an eight-bar boundary where the grid is usable. **Review transitions** shows up to 100 rehearsal estimates from completed smart blends in the current run. Check the actual recording separately. Creative stem mashups require compatible detected keys.
+
+Connect Cheerion to use its phone preferences on the next plan. Funk and disco tags favor funk requests. Variation discourages repeating an artist, bass preference increases the weight of compatible keys, and drop preference favors higher tempos during builds. Disconnect to stop using the shared settings. Local DJ ratings are separate.
+
+### Render an offline set
+
+From `apps/desktop` with the workspace dependencies and FFmpeg installed, prepare a JSON manifest alongside the WAVs. Use full 192-bar, 4/4 club arrangements with 16-bar drum handles at the stated tempo. Here is a two-track example.
+
+```json
+{
+  "brief": {"venue":"club","crowd":"funk","curve":["steady","build"],"creative":true,"minutes":12.2666666667},
+  "songs":[
+    {"file":"first.wav","title":"First","artist":"A","bpm":120,"key":"Cm"},
+    {"file":"second.wav","title":"Second","artist":"B","bpm":120,"key":"Gm"}
+  ]
+}
+```
+
+```sh
+node scripts/club-set.mjs manifest.json rehearsal
+node scripts/check-set.mjs rehearsal
+node scripts/review-set.mjs rehearsal
+```
+
+Choose a new output directory. The renderer uses two to fifteen tracks, preserves the planned opener, and minimizes tempo jumps and key conflicts over the remaining order. It times the drum overlaps in eight or sixteen bars. The vocal passages keep their original speed. If the target duration cannot fit the handles, change the requested minutes or the selection. Creative mode adds short rolls and scratches.
+
+The output includes a 256 kbps MP3 and a transition log. The recording check decodes the MP3, verifies frame count and reports sample clipping, silence, level changes and midpoint dips. Open `Listen.html` alongside the audio. Use the buttons to jump to blends and compare the four bars on each side of a drop. Export notes to keep a copy outside the browser. This offline renderer runs independently of the live deck transports.

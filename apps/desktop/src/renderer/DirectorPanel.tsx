@@ -35,6 +35,61 @@ export function DirectorPanel() {
               .map((t) => Math.floor(t.start / 60) + ' min · ' + t.stage + ' · ' + t.title)
               .join('\n'),
         );
+      } else if (r && typeof r === 'object' && 'handoffs' in r) {
+        const past = r.handoffs as {
+          from: string;
+          to: string;
+          score: number;
+          deltaDb: number;
+          recovery: string;
+        }[];
+        R(
+          past.length
+            ? 'Rehearsal estimates for completed transitions\n' +
+                past
+                  .map(
+                    (t) =>
+                      t.from +
+                      ' → ' +
+                      t.to +
+                      ' · ' +
+                      t.score +
+                      '/100 · ' +
+                      t.deltaDb.toFixed(1) +
+                      ' dB ' +
+                      t.recovery,
+                  )
+                  .join('\n')
+            : 'Start Auto DJ with Smart DJ enabled to log transitions.',
+        );
+      } else if (r && typeof r === 'object' && 'tests' in r) {
+        const tests = r.tests as {
+          into: number;
+          score: number;
+          silent: boolean;
+          clash: boolean;
+          peak: number;
+          deltaDb: number;
+        }[];
+        R(
+          tests.length
+            ? 'Entry options · highest score first\n' +
+                tests
+                  .map(
+                    (t) =>
+                      t.into.toFixed(1) +
+                      's · ' +
+                      t.score +
+                      '/100 · ' +
+                      t.deltaDb.toFixed(1) +
+                      ' dB' +
+                      (t.silent ? ' · silent' : '') +
+                      (t.peak > 1 ? ' · hot peak' : '') +
+                      (t.clash ? ' · overlapping vocals' : ''),
+                  )
+                  .join('\n')
+            : 'No room for this transition. Try a shorter fade.',
+        );
       } else R(JSON.stringify(r, null, 2));
     } catch (e) {
       R(String(e));
@@ -47,6 +102,10 @@ export function DirectorPanel() {
   return (
     <details>
       <summary>Set planner and live direction</summary>
+      <p>
+        Preview a running order first. If playback is stopped, start Auto DJ in the library after
+        replacing the queue. Load both decks to rehearse a transition silently.
+      </p>
       <fieldset disabled={busy}>
         <div className="box-row">
           <label>
@@ -90,11 +149,21 @@ export function DirectorPanel() {
               {energy}
             </button>
           ))}
+          <button onClick={() => direct({ op: 'status' })}>Review transitions</button>
           <button onClick={() => direct({ op: 'reset' })}>Forget set and taste</button>
         </div>
         {window.dj.liveLink && (
           <>
             <h4>Cheerion and phone</h4>
+            {d.linkProject && (
+              <p>
+                Shared preferences from the phone ·{' '}
+                {Object.entries(d.shared)
+                  .filter(([, v]) => v)
+                  .map(([k, v]) => k + ' ' + v)
+                  .join(' · ') || 'No votes yet'}
+              </p>
+            )}
             <div className="box-row">
               <button onClick={() => run(() => d.link({ op: 'connect' }))}>Connect</button>
               <button onClick={() => run(() => d.link({ op: 'disconnect' }))}>Disconnect</button>

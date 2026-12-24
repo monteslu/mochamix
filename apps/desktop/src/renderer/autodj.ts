@@ -1,4 +1,6 @@
 import {
+  compatible,
+  type Taste,
   planSet,
   dynamics,
   identity,
@@ -125,7 +127,9 @@ export class AutoDj {
     }
     return { connected: !!this.linkedId, project: this.linkProject, status: this.linkStatus };
   }
+  shared: Taste = {};
   private unlink() {
+    this.shared = {};
     clearInterval(this.linkTimer);
     this.linkSession = this.linkedId = this.linkProject = '';
     this.linkStatus = 'Disconnected';
@@ -153,6 +157,7 @@ export class AutoDj {
         result: this.result,
       });
       if (session !== this.linkSession) return;
+      this.shared = reply.preferences ?? {};
       this.linkStatus = reply.progress || 'Connected';
       this.linkedId = reply.projectId ?? '';
       this.linkProject = reply.project ?? '';
@@ -204,6 +209,7 @@ export class AutoDj {
     } catch (e) {
       if (session === this.linkSession) {
         this.linkedId = '';
+        this.shared = {};
         this.linkStatus = String(e);
       }
     } finally {
@@ -222,6 +228,8 @@ export class AutoDj {
       b = this.inDeck();
     if (request.op === 'status')
       return {
+        handoffs: this.handoffs,
+        preferences: this.shared,
         brief: this.brief,
         queue: this.queue,
         recovery: this.recovery,
@@ -276,7 +284,7 @@ export class AutoDj {
     const result = planSet(
       pool,
       brief,
-      this.memory,
+      { ...this.memory, shared: this.shared },
       this.deps.bus.get(AUTODJ, AutoDjKeys.transition),
       seed,
       this.enabled() ? this.heard : new Set(),
@@ -290,6 +298,13 @@ export class AutoDj {
     }
     return result;
   }
+  private handoffs: {
+    score: number;
+    deltaDb: number;
+    from: string;
+    to: string;
+    recovery: string;
+  }[] = [];
   private testMix(a: number, b: number) {
     const left = getDeckAudio(a),
       right = getDeckAudio(b);
@@ -334,6 +349,12 @@ export class AutoDj {
               entries,
               seconds,
               grid ? ratio : 1,
+              grid
+                ? {
+                    bar: 240 / y.bpm,
+                    first: this.deps.bus.get(this.g(b), DeckKeys.firstBeatFrame) / right.sampleRate,
+                  }
+                : undefined,
             )
           : [],
     };
@@ -575,6 +596,7 @@ export class AutoDj {
     const { bus } = this.deps;
     this.session++;
     this.heard.clear();
+    this.handoffs = [];
     this.startedAt = Date.now();
     this.suggestion = null;
     this.message = '';
@@ -690,6 +712,7 @@ export class AutoDj {
         bus.get(bg, DeckKeys.scratching)
       )
         throw new Error('Incoming deck changed. Auto DJ stopped.');
+      this.recovery = '';
       const preview =
         this.smart && seconds > 0 && getDeckAudio(a) && getDeckAudio(b) ? this.testMix(a, b) : null;
       const choice = preview?.tests[0];
@@ -741,6 +764,16 @@ export class AutoDj {
         this.consume(id);
       }
       if (!this.active(session)) return;
+      if (choice) {
+        this.handoffs.push({
+          score: choice.score,
+          deltaDb: choice.deltaDb,
+          from: getDeckTrack(a).title ?? '',
+          to: getDeckTrack(b).title ?? '',
+          recovery: this.recovery,
+        });
+        if (this.handoffs.length > 100) this.handoffs.shift();
+      }
       this.outDeck = b;
       this.mixing = false;
       this.message = '';
@@ -802,6 +835,7 @@ export class AutoDj {
       duration > 3 &&
       !bus.get(ag, DeckKeys.loopEnabled) &&
       !bus.get(ag, DeckKeys.scratching);
+    const mashup = creative && bothStems && compatible(getDeckTrack(a).key, getDeckTrack(b).key);
     const size = bus.get(ag, DeckKeys.beatloopSize),
       filter = bus.get(ag, DeckKeys.quickEffectSuper),
       fx = bus.get(ag, DeckKeys.quickEffectEnabled);
@@ -813,7 +847,7 @@ export class AutoDj {
     this.message = [
       adapt ? 'Tempo glide' : close ? 'Beat sync' : 'Crossfade',
       bothStems ? 'bass stems' : 'bass EQ',
-      clash ? 'vocal handoff' : '',
+      mashup ? 'harmonic mashup' : clash ? 'vocal handoff' : '',
     ]
       .filter(Boolean)
       .join(' · ');
@@ -869,7 +903,7 @@ export class AutoDj {
         if (creative) {
           if (!fx) {
             bus.set(ag, DeckKeys.quickEffectEnabled, 1);
-            bus.set(ag, DeckKeys.quickEffectSuper, 0.5 + 0.31 * x);
+            bus.set(ag, DeckKeys.quickEffectSuper, 0.5 + 0.31 * Math.sin(Math.PI * x));
           }
           if (!rolled && x > 0.45 && x < 0.65) {
             bus.set(ag, DeckKeys.beatloopSize, 0.5);
@@ -896,7 +930,7 @@ export class AutoDj {
         const gains = handoff(progress);
         bus.set(ag, bass, initial[0]!.bass * gains.bassOut);
         bus.set(bg, bass, initial[1]!.bass * gains.bassIn);
-        if (creative && bothStems) {
+        if (mashup) {
           // Keep the lead over the incoming backing until the last third.
           const fade = (start: number) => Math.max(0, Math.min(1, (progress - start) * 6));
           bus.set(ag, DeckKeys.stemGain2, initial[0]!.music * (1 - fade(0.17)));
@@ -924,8 +958,8 @@ export class AutoDj {
       }
       [ag, bg].forEach((g, i) => {
         bus.set(g, bass, initial[i]!.bass);
-        if (creative && bothStems && i === 0) bus.set(g, DeckKeys.stemGain2, initial[0]!.music);
-        if (clash || (creative && bothStems)) bus.set(g, voice, initial[i]!.voice);
+        if (mashup && i === 0) bus.set(g, DeckKeys.stemGain2, initial[0]!.music);
+        if (clash || mashup) bus.set(g, voice, initial[i]!.voice);
         if (adapt) {
           bus.set(g, DeckKeys.rateRatioOverride, 0);
           bus.set(g, DeckKeys.keylock, initial[i]!.lock);

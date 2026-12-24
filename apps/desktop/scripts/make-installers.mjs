@@ -65,7 +65,7 @@ await build({
     productName: 'MochaMix',
     copyright: 'Copyright Luis Montes. GPL-3.0-or-later.',
     electronVersion,
-    directories: { output: join(desktop, 'dist-installers'), buildResources: join(desktop, 'build') },
+    directories: { output: process.env.MOCHAMIX_INSTALLER_DIR || join(desktop, 'dist-installers'), buildResources: join(desktop, 'build') },
     files: ['**/*'],
     asar: true,
     publish: null,
@@ -91,4 +91,4 @@ await build({
     nsis: { oneClick: false, allowToChangeInstallationDirectory: true },
   },
 });
-console.log('installers →', join(desktop, 'dist-installers'));
+console.log('installers →', process.env.MOCHAMIX_INSTALLER_DIR || join(desktop, 'dist-installers'));

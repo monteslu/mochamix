@@ -321,6 +321,7 @@ export type BoothCommand =
 
 export type LinkRequest={op:'poll',session:string,deck:number,track:string,ack?:string,result?:string}|{op:'edit',projectId:string,bpm?:number,deck?:number,bars?:number}
 export interface LinkReply{
+ preferences?:Partial<Record<"funk"|"variation"|"drop"|"bass",number>>
   task?:string
   project?:string
   projectId?:string
